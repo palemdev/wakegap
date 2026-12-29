@@ -1,6 +1,6 @@
 # Plan: an air traffic control game in Rattle
 
-Status: approved by the owner on 2026-12-29. Nothing is built, and M0 waits for the owner's go. "Holdshort" is a working title, see section 10. A concept picture of the main screen is in [concept.html](concept.html).
+Status: approved by the owner on 2026-12-29, who also gave the go for M0 that day. A concept picture of the main screen is in [concept.html](concept.html).
 
 ## Overview
 
@@ -194,12 +194,10 @@ M1a is a thin slice through everything, by three agents: `flight` with `pilot`, 
 Decided by the owner on 2026-12-29:
 
 - **The realistic radar first, then the tower** at the same airport.
-- **The working title is Holdshort.** "Hold short" tells a pilot to stop before a runway.
+- **The name is Wakegap:** the space that has to stay behind a heavy aircraft, so that its wake doesn't upset the next one. It took the place of Holdshort, which is a scheduling product for flight schools and close to two games.
 - **As proposed:** a copy of Trailbrake's engine, a private GitHub repository, a made-up airport and airlines, and voice only in M3.
 
-Open:
-
-- **The name for the public.** [Holdshort](https://slashdot.org/software/p/Holdshort/) is already scheduling software for flight schools and flying clubs, with apps for phones. That was found after the owner's choice. Decide before anything is public. Trademark registers haven't been searched.
+Before anything is public: search the trademark registers and Google Play for Wakegap. On 2026-12-29 neither Steam nor the App Store had it, and wakegap.com was free.
 
 ## Sources
 
