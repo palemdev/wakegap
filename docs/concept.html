@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Concept: the controller's position</title>
+<style>
+  .frame { background: #0b1014; color: #cfd8dc; border-radius: var(--radius, 8px); overflow: hidden; font-family: var(--font-mono, ui-monospace, monospace); }
+  .frame svg { display: block; width: 100%; height: auto; }
+  .desk { display: flex; flex-wrap: wrap; border-top: 3px solid #20282e; }
+  .scope { flex: 1 1 340px; min-width: 0; }
+  .side { flex: 1 1 280px; min-width: 0; border-left: 1px solid #20282e; padding: 12px; box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; font-size: 12px; line-height: 1.4; }
+  .side h2 { margin: 0 0 6px; font-size: 11px; font-weight: 500; color: #8a979e; }
+  .strip { display: grid; grid-template-columns: 56px 10px 62px 1fr; gap: 8px; padding: 5px 8px; background: #141b20; border-left: 3px solid #4c5a62; margin-bottom: 3px; }
+  .strip.on { border-left-color: #ffc861; background: #1f2322; }
+  .strip.out { border-left-color: #6fb7e8; }
+  .strip b { font-weight: 600; color: #eef3f5; }
+  .strip span:last-child { color: #9fadb4; }
+  .radio p { margin: 0 0 6px; }
+  .radio .you { color: #ffc861; }
+  .radio .them { color: #a9d8b5; }
+  .cmd { border: 1px solid #3a464d; padding: 6px 8px; color: #eef3f5; }
+  .cmd i { font-style: normal; color: #8a979e; }
+  text { font-family: var(--font-mono, ui-monospace, monospace); }
+</style>
+</head>
+<body>
+<div class="frame">
+  <svg id="window" viewBox="0 0 728 262" role="img" aria-label="View from the tower at dusk: a lit runway, hills, one aircraft on final, one waiting to cross the runway, one taxiing"></svg>
+  <div class="desk">
+    <div class="scope"><svg id="scope" viewBox="0 0 400 400" role="img" aria-label="Approach radar with six aircraft, the extended centreline of runway 24 and a heading being given to MWE308"></svg></div>
+    <div class="side">
+      <div>
+        <h2>Arrivals, runway 24</h2>
+        <div class="strip"><b>FLK214</b><span>M</span><span>5 NM</span><span>cleared to land</span></div>
+        <div class="strip"><b>RAB71</b><span>H</span><span>10 NM</span><span>on the ILS</span></div>
+        <div class="strip on"><b>MWE308</b><span>M</span><span>base</span><span>5 NM behind heavy</span></div>
+        <div class="strip"><b>DOL52</b><span>M</span><span>downwind</span><span>6,000 ft</span></div>
+      </div>
+      <div>
+        <h2>Departures and ground</h2>
+        <div class="strip out"><b>MWE12</b><span>M</span><span>twy C</span><span>waits to cross 24</span></div>
+        <div class="strip out"><b>FLK9</b><span>M</span><span>air</span><span>climbing 7,000 ft</span></div>
+      </div>
+      <div class="radio">
+        <h2>Radio</h2>
+        <p class="you">Möwe 308, turn left heading 270, cleared ILS approach runway 24.</p>
+        <p class="them">Left 270, cleared ILS 24, Möwe 308.</p>
+      </div>
+      <div class="cmd">MWE308 L270 ILS <i>or drag the heading, or say it</i></div>
+    </div>
+  </div>
+</div>
+<script>
+const NS = 'http://www.w3.org/2000/svg';
+function add(parent, tag, attrs, text) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text !== undefined) e.textContent = text;
+  parent.appendChild(e);
+  return e;
+}
+
+// ---- The tower's window
+(function () {
+  const s = document.getElementById('window');
+  const defs = add(s, 'defs', {});
+  const g = (id, stops) => { const l = add(defs, 'linearGradient', { id, x1: 0, y1: 0, x2: 0, y2: 1 }); stops.forEach(([o, c]) => add(l, 'stop', { offset: o, 'stop-color': c })); };
+  g('sky', [[0, '#1b2a44'], [0.55, '#5a5872'], [0.85, '#c98662'], [1, '#e7a873']]);
+  g('grass', [[0, '#26332c'], [1, '#141d19']]);
+  g('asphalt', [[0, '#3a3f45'], [1, '#23282d']]);
+  const glow = add(defs, 'radialGradient', { id: 'glow' });
+  add(glow, 'stop', { offset: 0, 'stop-color': '#fff6dc' });
+  add(glow, 'stop', { offset: 0.25, 'stop-color': '#ffe9b0', 'stop-opacity': 0.7 });
+  add(glow, 'stop', { offset: 1, 'stop-color': '#ffe9b0', 'stop-opacity': 0 });
+
+  add(s, 'rect', { width: 728, height: 150, fill: 'url(#sky)' });
+  add(s, 'path', { d: 'M0 112 L60 92 L118 104 L190 70 L238 88 L300 62 L352 90 L420 78 L486 100 L560 74 L628 98 L690 84 L728 96 V150 H0Z', fill: '#4b4a60' });
+  add(s, 'path', { d: 'M0 126 L90 112 L180 122 L270 106 L372 124 L470 112 L570 126 L660 114 L728 122 V150 H0Z', fill: '#33384a' });
+  add(s, 'rect', { y: 138, width: 728, height: 124, fill: 'url(#grass)' });
+
+  // The runway runs from the lower left to a point under the arriving aircraft.
+  const vx = 520, vy = 140;                       // where its two edges meet
+  const near = [[40, 262], [330, 262]];
+  const at = (p, t) => [p[0] + (vx - p[0]) * t, p[1] + (vy - p[1]) * t];
+  const far = 0.93;
+  const a = near[0], b = near[1], c = at(near[1], far), d = at(near[0], far);
+  add(s, 'path', { d: `M${a} L${b} L${c} L${d}Z`, fill: 'url(#asphalt)' });
+  const mid = [(a[0] + b[0]) / 2, 262];
+  for (let i = 0; i < 9; i++) {
+    const z0 = 1 / (1 + i * 0.75), z1 = 1 / (1 + i * 0.75 + 0.35);
+    const p = at(mid, 1 - z0), q = at(mid, 1 - z1);
+    add(s, 'line', { x1: p[0], y1: p[1], x2: q[0], y2: q[1], stroke: '#cfd3d6', 'stroke-opacity': 0.7, 'stroke-width': 5 * z0 });
+  }
+  for (let i = 0; i < 22; i++) {
+    const z = 1 / (1 + i * 0.6);
+    for (const e of [[a[0] - 8, 262], [b[0] + 8, 262]]) {
+      const p = at(e, 1 - z);
+      add(s, 'circle', { cx: p[0], cy: p[1], r: Math.max(0.7, 2.6 * z), fill: '#fff1c9' });
+    }
+  }
+  // Approach lights beyond the far end.
+  for (let i = 0; i < 6; i++) add(s, 'circle', { cx: 516 + i * 2.4, cy: 147 - i * 1.9, r: 1, fill: '#ffe9b0' });
+
+  // Taxiway with its blue lights, and the lit stop bar.
+  add(s, 'path', { d: 'M728 214 L452 196 L392 214 L728 246Z', fill: '#2b3036' });
+  add(s, 'path', { d: 'M728 229 L470 205', stroke: '#c9a83c', 'stroke-width': 1.3, fill: 'none' });
+  for (let i = 0; i < 13; i++) {
+    add(s, 'circle', { cx: 462 + i * 21, cy: 194.5 + i * 1.4, r: 1.3, fill: '#5b8cff' });
+    add(s, 'circle', { cx: 408 + i * 26, cy: 217 + i * 2.55, r: 1.6, fill: '#5b8cff' });
+  }
+  for (let i = 0; i < 6; i++) add(s, 'circle', { cx: 408 + i * 7.6, cy: 210.5 - i * 2.5, r: 1.7, fill: '#ff4a3d' });
+
+  // Terminal.
+  add(s, 'path', { d: 'M596 166 H728 V190 H596Z', fill: '#1b2126' });
+  add(s, 'path', { d: 'M590 166 L604 158 H728 V166Z', fill: '#262d33' });
+  for (let i = 0; i < 15; i++) add(s, 'rect', { x: 602 + i * 8.6, y: 171, width: 6, height: 7, fill: i % 4 === 2 ? '#3b4147' : '#ffd58a', 'fill-opacity': 0.85 });
+
+  // An airliner from the side, nose to the left. One unit is about a metre.
+  function plane(x, y, k, body, tail) {
+    const p = add(s, 'g', { transform: `translate(${x} ${y}) scale(${k})` });
+    add(p, 'path', { d: 'M28 -3 L36 -15 L41 -15 L38 -2Z', fill: tail });
+    add(p, 'path', { d: 'M0 0 C1 -3 5 -4.2 9 -4.2 H32 L40 -2.6 C40 -0.8 36 1.8 28 2 H7 C3 2 0.5 1.6 0 0Z', fill: body });
+    add(p, 'path', { d: 'M15 0.6 L27 3.6 L30 3.6 L23 0.4Z', fill: '#8b959c' });
+    add(p, 'rect', { x: 14, y: 2, width: 6.4, height: 3, rx: 1.4, fill: '#5d676e' });
+    add(p, 'path', { d: 'M8 -2.2 H33', stroke: '#2a3238', 'stroke-width': 0.9, 'stroke-dasharray': '0.9 0.8' });
+    add(p, 'path', { d: 'M2 -2.1 L5.4 -3.2 L5.4 -1.9Z', fill: '#2a3238' });
+    for (const w of [6, 21, 24]) add(p, 'circle', { cx: w, cy: 5.6, r: 1.1, fill: '#15191c' });
+    add(p, 'path', { d: 'M6 2 V5 M22.5 2 V5', stroke: '#6b757b', 'stroke-width': 0.7 });
+  }
+  plane(462, 193, 2.0, '#dfe5e8', '#2f8f86');
+  plane(622, 210, 2.35, '#e6e9ea', '#c9582f');
+
+  // FLK214 on final.
+  add(s, 'circle', { cx: 533, cy: 112, r: 15, fill: 'url(#glow)' });
+  add(s, 'circle', { cx: 533, cy: 112, r: 2.2, fill: '#fffdf2' });
+
+  // Labels, which can be switched off.
+  function tag(x, y, one, two, tx, ty) {
+    add(s, 'line', { x1: x, y1: y, x2: tx, y2: ty, stroke: '#e8eef1', 'stroke-opacity': 0.6 });
+    const w = Math.max(one.length, two.length) * 6.7 + 12;
+    add(s, 'rect', { x, y: y - 28, width: w, height: 30, fill: '#0b1014', 'fill-opacity': 0.72 });
+    add(s, 'text', { x: x + 6, y: y - 16, fill: '#fff', 'font-size': 11, 'font-weight': 600 }, one);
+    add(s, 'text', { x: x + 6, y: y - 4, fill: '#c3cdd2', 'font-size': 10.5 }, two);
+  }
+  tag(560, 86, 'FLK214', '5 NM  140 kt', 537, 109);
+  tag(352, 176, 'MWE12', 'waits to cross', 462, 188);
+
+  // The cab's window frames.
+  for (const x of [178, 548]) add(s, 'path', { d: `M${x} 0 h7 l${x < 300 ? -6 : 6} 262 h-9Z`, fill: '#0b1014' });
+  add(s, 'rect', { width: 728, height: 7, fill: '#0b1014' });
+  add(s, 'text', { x: 14, y: 26, fill: '#eef3f5', 'font-size': 12 }, '18:42');
+  add(s, 'text', { x: 14, y: 42, fill: '#c3cdd2', 'font-size': 11 }, 'wind 250° 9 kt');
+})();
+
+// ---- The scope. North is up, and one mile is 9 units.
+(function () {
+  const s = document.getElementById('scope');
+  const cx = 178, cy = 226, NM = 9, rad = Math.PI / 180;
+  const at = (bearing, d, from = [cx, cy]) => [from[0] + Math.sin(bearing * rad) * d * NM, from[1] - Math.cos(bearing * rad) * d * NM];
+  add(s, 'rect', { width: 400, height: 400, fill: '#0a1216' });
+  // High ground, where nobody may be sent below the height shown.
+  add(s, 'path', { d: 'M0 318 L46 300 L104 322 L166 310 L214 338 L252 400 H0Z', fill: '#2a2216', stroke: '#6b5527', 'stroke-width': 1 });
+  add(s, 'text', { x: 62, y: 362, fill: '#a88a4a', 'font-size': 11 }, 'min 6,500 ft');
+  for (const r of [5, 10, 15, 20]) {
+    add(s, 'circle', { cx, cy, r: r * NM, fill: 'none', stroke: '#22333b', 'stroke-width': 1 });
+    if (r < 20) add(s, 'text', { x: cx + 4, y: cy - r * NM - 3, fill: '#5d7079', 'font-size': 10 }, r);
+  }
+  // Runway 24 and its extended centreline, with a tick each mile.
+  const end = at(60, 20);
+  add(s, 'line', { x1: cx, y1: cy, x2: end[0], y2: end[1], stroke: '#4d646e', 'stroke-width': 1 });
+  for (let d = 1; d <= 20; d++) {
+    const p = at(60, d), h = d % 5 ? 2.5 : 5;
+    add(s, 'line', { x1: p[0] - Math.sin(150 * rad) * h, y1: p[1] + Math.cos(150 * rad) * h, x2: p[0] + Math.sin(150 * rad) * h, y2: p[1] - Math.cos(150 * rad) * h, stroke: '#4d646e' });
+  }
+  const r0 = at(60, 0), r1 = at(240, 1.6);
+  add(s, 'line', { x1: r0[0], y1: r0[1], x2: r1[0], y2: r1[1], stroke: '#e8eef1', 'stroke-width': 3.5 });
+
+  function target(name, info, pos, heading, speed, colour, dx, dy) {
+    for (let i = 1; i <= 4; i++) {
+      const t = at(heading + 180, i * speed / 260, pos);
+      add(s, 'circle', { cx: t[0], cy: t[1], r: 1.5, fill: colour, 'fill-opacity': 0.75 - i * 0.14 });
+    }
+    const ahead = at(heading, speed / 60, pos);   // one minute of flight
+    add(s, 'line', { x1: pos[0], y1: pos[1], x2: ahead[0], y2: ahead[1], stroke: colour, 'stroke-opacity': 0.7 });
+    add(s, 'rect', { x: pos[0] - 3.5, y: pos[1] - 3.5, width: 7, height: 7, fill: '#0a1216', stroke: colour, 'stroke-width': 1.6 });
+    const lx = pos[0] + dx, ly = pos[1] + dy;
+    add(s, 'line', { x1: pos[0] + Math.sign(dx) * 5, y1: pos[1] + Math.sign(dy) * 4, x2: lx + (dx > 0 ? -2 : 46), y2: ly - 2, stroke: colour, 'stroke-opacity': 0.45 });
+    add(s, 'text', { x: lx, y: ly, fill: colour, 'font-size': 11.5, 'font-weight': 600 }, name);
+    add(s, 'text', { x: lx, y: ly + 12.5, fill: colour, 'font-size': 11, 'fill-opacity': 0.85 }, info);
+  }
+  const plain = '#a9d8b5', chosen = '#ffc861', out = '#6fb7e8';
+
+  // The place on final that is five miles behind the heavy aircraft.
+  const gap = at(60, 15);
+  add(s, 'circle', { cx: gap[0], cy: gap[1], r: 6, fill: 'none', stroke: chosen, 'stroke-dasharray': '3 2.4', 'stroke-width': 1.3 });
+  add(s, 'text', { x: gap[0] - 48, y: gap[1] - 24, fill: chosen, 'font-size': 10.5 }, '5 NM wake');
+
+  target('FLK214', '020 140', at(60, 5), 240, 140, plain, 4, 34);
+  target('RAB71 H', '036 170', at(60, 10), 240, 170, plain, -62, -26);
+  target('DOL52', '060 220', at(352, 9), 60, 220, plain, -58, -14);
+  target('FLK9', '048↑250', at(243, 8), 240, 250, out, 6, 26);
+
+  // The heading that is being dragged.
+  const m = at(84, 16);
+  const to = at(270, 5, m);
+  add(s, 'line', { x1: m[0], y1: m[1], x2: to[0], y2: to[1], stroke: chosen, 'stroke-width': 1.6, 'stroke-dasharray': '6 4' });
+  add(s, 'circle', { cx: to[0], cy: to[1], r: 4, fill: chosen });
+  add(s, 'text', { x: to[0] - 12, y: to[1] - 9, fill: chosen, 'font-size': 12, 'font-weight': 600 }, '270°');
+  target('MWE308', '040 200', m, 330, 200, chosen, 8, 24);
+
+  add(s, 'text', { x: 10, y: 20, fill: '#8a979e', 'font-size': 11 }, 'Approach 20 NM');
+})();
+</script>
+</body>
+</html>
