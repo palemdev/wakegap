@@ -1,10 +1,29 @@
 #!/bin/bash
-# Proves, builds and tests everything, and draws the start page out of sight.
+# Proves, builds and tests everything, checks the flight model, compares with stock Rust, and draws the start page out of
+# sight. What the checks print is in target/.
 set -euo pipefail
 cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/.."
 tools/rbuild build //...
 tools/rbuild test --test_tag_filters=-gpu //...
 mkdir -p target
+
+# These don't depend on each other, so they run side by side.
+python3 tools/verdict.py --no-build >target/verdict.txt 2>&1 & verdict=$!
+bazel-bin/towerlab/towerlab checks >target/flight.txt 2>&1 & flight=$!
+sim/stock.sh >target/stock.txt 2>&1 & stock=$!
+python3 sim/separation/stock.py --test >target/judge.txt 2>&1 & judge=$!
+failed=0
+for name in verdict flight stock judge; do
+    if wait "${!name}"; then
+        echo "$name: passed"
+    else
+        echo "$name: FAILED"
+        tail -n 30 "target/$name.txt"
+        failed=1
+    fi
+done
+[ "$failed" = 0 ]
+
 SDL_AUDIO_DRIVER=dummy timeout 100 tools/offscreen --beside bash -c '
     set -e
     bazel-bin/game/game bazel-bin/backend/shaders --picture target/start.ppm
