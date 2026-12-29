@@ -79,7 +79,7 @@ fn start_page() -> Page {
 }
 
 fn scene<'a>(camera: &'a Camera, quads: &'a [Quad]) -> Scene<'a> {
-    Scene { camera, draws: &[], lines: &[], quads, mirror: &Mirror::NONE, mirror_draws: &[], sides: &[], side_draws: &[], headset: &Headset::NONE }
+    Scene { camera, draws: &[], lines: &[], strokes: &[], quads, mirror: &Mirror::NONE, mirror_draws: &[], sides: &[], side_draws: &[], headset: &Headset::NONE }
 }
 
 fn play(shaders: &str, count: Option<u64>) -> Result<(), String> {

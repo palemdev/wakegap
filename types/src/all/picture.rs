@@ -1,6 +1,6 @@
 //! What there is to draw.
 //!
-//! `Vertex`, `LineVertex`, `Draw`, `Quad`, `Camera`, `Mirror`, `Side`, `Headset` and `HeadEye` cross to C as they are. Each has the fields, order and types of
+//! `Vertex`, `LineVertex`, `Draw`, `Stroke`, `Quad`, `Camera`, `Mirror`, `Side`, `Headset` and `HeadEye` cross to C as they are. Each has the fields, order and types of
 //! its namesake `Tb..` in `backend/include/tb_backend.h`, and `//backend/tb_backend/layout` compares them. All floats
 //! have to be finite, or the backend refuses the whole picture.
 //!
@@ -242,6 +242,26 @@ impl Draw {
     }
 }
 
+/// A line on the screen with round ends and smooth edges, in pixels from the top left, where a pixel's middle is at a half.
+#[derive(Clone, Copy, PartialEq, Debug)]
+#[repr(C)]
+pub struct Stroke {
+    /// The middles of its round ends. If both are the same, it is a disc.
+    pub x0: f32,
+    pub y0: f32,
+    pub x1: f32,
+    pub y1: f32,
+    /// One thinner than a pixel is fainter instead. Without a width above 0, there is none.
+    pub width: f32,
+    pub colour: [f32; 4],
+}
+
+impl Stroke {
+    pub fn new(from: [f32; 2], to: [f32; 2], width: f32, colour: [f32; 4]) -> Stroke {
+        Stroke { x0: from[0], y0: from[1], x1: to[0], y1: to[1], width, colour }
+    }
+}
+
 /// A rectangle on the screen, in pixels from the top left.
 #[derive(Clone, Copy, Debug)]
 #[repr(C)]
@@ -419,8 +439,9 @@ impl Mirror {
 
 /// What a monitor beside the middle one shows: the same world from the same place, in another direction.
 ///
-/// With two of them, the picture has three parts beside each other, which `Side::edges` divides. The camera, the mirror and
-/// the quads are then in the middle part, and their places count from its top left corner. Only quads may reach beyond it.
+/// With two of them, the picture has three parts beside each other, which `Side::edges` divides. The camera, the mirror, the
+/// strokes and the quads are then in the middle part, and their places count from its top left corner. Only strokes and quads
+/// may reach beyond it.
 #[derive(Clone, Copy, Debug)]
 #[repr(C)]
 pub struct Side {
@@ -466,7 +487,7 @@ pub struct EyeView {
     pub place: [f32; 3],
 }
 
-/// For whoever wears a headset: the world for both eyes, and before it a clear pane with the mirror and the quads, whose places
+/// For whoever wears a headset: the world for both eyes, and before it a clear pane with the mirror, the strokes and the quads, whose places
 /// count from the pane's top left corner. The camera is then only a place near the eyes, and gives the light.
 #[derive(Clone, Copy, Debug)]
 #[repr(C)]
@@ -502,13 +523,14 @@ impl Headset {
     }
 }
 
-/// One picture. Quads are on top of the mirror, which is on top of lines and meshes, and later ones on top of earlier ones.
+/// One picture. Quads are on top of strokes, which are on top of the mirror, which is on top of lines and meshes, and later ones on top of earlier ones.
 #[derive(Clone, Copy)]
 pub struct Scene<'a> {
     pub camera: &'a Camera,
     pub draws: &'a [Draw],
     /// Two for each line.
     pub lines: &'a [LineVertex],
+    pub strokes: &'a [Stroke],
     pub quads: &'a [Quad],
     pub mirror: &'a Mirror,
     /// What the mirror shows, relative to its own camera.

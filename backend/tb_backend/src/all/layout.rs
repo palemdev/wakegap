@@ -8,13 +8,13 @@ use super::stats::Stats;
 use super::wheel::{RawAbout, WheelStats};
 use std::mem::{offset_of, size_of};
 use tb_types::{
-    AllWheelAxes, Camera, Draw, EyeView, HeadEye, Headset, Images, Light, LineVertex, Material, Mirror, Quad, Quality, Side, Vertex, WheelAxes,
+    AllWheelAxes, Camera, Draw, EyeView, HeadEye, Headset, Images, Light, LineVertex, Material, Mirror, Quad, Quality, Side, Stroke, Vertex, WheelAxes,
 };
 
 /// Each struct's size, then its fields' offsets, and in the end the flags and the materials, in the order of `layout.c`.
 ///
 /// A constant, since `offset_of!` in a function has no proof.
-pub const LAYOUT: [usize; 187] = [
+pub const LAYOUT: [usize; 194] = [
     size_of::<RawConfig>(),
     offset_of!(RawConfig, width),
     offset_of!(RawConfig, height),
@@ -90,6 +90,13 @@ pub const LAYOUT: [usize; 187] = [
     offset_of!(Draw, tint),
     offset_of!(Draw, mesh),
     offset_of!(Draw, flags),
+    size_of::<Stroke>(),
+    offset_of!(Stroke, x0),
+    offset_of!(Stroke, y0),
+    offset_of!(Stroke, x1),
+    offset_of!(Stroke, y1),
+    offset_of!(Stroke, width),
+    offset_of!(Stroke, colour),
     size_of::<Quad>(),
     offset_of!(Quad, x),
     offset_of!(Quad, y),

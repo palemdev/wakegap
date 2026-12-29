@@ -54,7 +54,7 @@ static TbScene scene_create(TbCamera *camera, TbDraw *draw, uint32_t width, uint
     *camera = camera_create(width, height);
     memcpy(camera->clear_colour, (float[]){0.1f, 0.1f, 0.1f, 1}, 16);
     *draw = draw_at(square, (float[]){1, 0.4f, 0.4f}, (float[]){1.5f, 0, 0}, (float[]){1, 0, 0, 1});
-    return (TbScene){camera, draw, 1, NULL, 0, quads, 2, NULL, NULL, 0, NULL, 0, NULL, 0, NULL};
+    return (TbScene){camera, draw, 1, NULL, 0, NULL, 0, quads, 2, NULL, NULL, 0, NULL, 0, NULL, 0, NULL};
 }
 
 // One turn of the game's loop. TB_OK if the headset or else the window got an image.

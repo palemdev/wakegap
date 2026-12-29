@@ -22,6 +22,7 @@ pub struct Stats {
     pub image_ns: u32,
     pub world_ns: u32,
     pub shadows_ns: u32,
+    /// The strokes and the quads.
     pub display_ns: u32,
     pub(super) wanted_quality: u32,
     pub(super) used_quality: u32,

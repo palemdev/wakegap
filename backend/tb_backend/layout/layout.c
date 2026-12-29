@@ -37,6 +37,9 @@ static const uint64_t TABLE[] = {
 
     SIZE(TbDraw), AT(TbDraw, transform), AT(TbDraw, tint), AT(TbDraw, mesh), AT(TbDraw, flags),
 
+    SIZE(TbStroke), AT(TbStroke, x0), AT(TbStroke, y0), AT(TbStroke, x1), AT(TbStroke, y1), AT(TbStroke, width),
+    AT(TbStroke, colour),
+
     SIZE(TbQuad), AT(TbQuad, x), AT(TbQuad, y), AT(TbQuad, w), AT(TbQuad, h), AT(TbQuad, u0), AT(TbQuad, v0),
     AT(TbQuad, u1), AT(TbQuad, v1), AT(TbQuad, colour), AT(TbQuad, texture), AT(TbQuad, flags),
 

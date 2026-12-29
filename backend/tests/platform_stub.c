@@ -147,12 +147,19 @@ static int32_t check_scene(const TbScene *scene) {
     CHECK(scene->camera != NULL);
     CHECK(scene->line_vertex_count <= TB_MAX_LINE_VERTICES
           && (scene->line_vertex_count == 0) == (scene->lines == NULL));
+    CHECK(scene->stroke_count <= TB_MAX_STROKES && (scene->stroke_count == 0) == (scene->strokes == NULL));
     CHECK(scene->quad_count <= TB_MAX_QUADS && (scene->quad_count == 0) == (scene->quads == NULL));
     check_camera(scene->camera);
     if (scene->mirror != NULL) check_camera(&scene->mirror->camera);
     for (size_t i = 0; i < scene->line_vertex_count; i++) {
         check_floats(scene->lines[i].position, 3);
         check_floats(scene->lines[i].colour, 4);
+    }
+    for (size_t i = 0; i < scene->stroke_count; i++) {
+        const TbStroke *stroke = &scene->strokes[i];
+        const float shape[5] = { stroke->x0, stroke->y0, stroke->x1, stroke->y1, stroke->width };
+        check_floats(shape, 5);
+        check_floats(stroke->colour, 4);
     }
     bool handles_good = check_draws(scene->draws, scene->draw_count, TB_MAX_DRAWS);
     handles_good = check_draws(scene->mirror_draws, scene->mirror_draw_count, TB_MAX_DRAWS) && handles_good;

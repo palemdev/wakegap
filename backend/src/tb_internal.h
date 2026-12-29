@@ -23,6 +23,7 @@
 #define TB_SIDES 2u // or none
 #define TB_MAX_SIDE_DRAWS (TB_SIDES * TB_MAX_DRAWS)
 #define TB_MAX_LINE_VERTICES (1u << 20)
+#define TB_MAX_STROKES (1u << 16)
 #define TB_MAX_QUADS (1u << 16)
 #define TB_MAX_TEXTURE_SIDE 8192u
 #define TB_MAX_IMAGE_SIDE 4096u
@@ -36,6 +37,8 @@ typedef struct TbScene {
     size_t draw_count;
     const TbLineVertex *lines;
     size_t line_vertex_count;
+    const TbStroke *strokes;
+    size_t stroke_count;
     const TbQuad *quads;
     size_t quad_count;
     const TbMirror *mirror; // null if there is none

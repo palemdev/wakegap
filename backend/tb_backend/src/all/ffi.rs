@@ -4,7 +4,7 @@
 //! returns, and that it doesn't end the process. `backend/src/api.c` argues that for each one. `//backend/tb_backend/layout`
 //! checks that the structs match the header. A `&[T]` is an address and a length, as two arguments of C.
 
-use tb_types::{AllWheelAxes, Camera, Draw, HeadEye, Headset, LineVertex, Mirror, Quad, Side, Vertex};
+use tb_types::{AllWheelAxes, Camera, Draw, HeadEye, Headset, LineVertex, Mirror, Quad, Side, Stroke, Vertex};
 
 use super::computer::RawComputer;
 use super::headset::RawState;
@@ -79,6 +79,7 @@ unsafe extern "C" {
         camera: &Camera,
         draws: &[Draw],
         lines: &[LineVertex],
+        strokes: &[Stroke],
         quads: &[Quad],
         mirror: &Mirror,
         mirror_draws: &[Draw],
@@ -93,6 +94,7 @@ unsafe extern "C" {
         camera: &Camera,
         draws: &[Draw],
         lines: &[LineVertex],
+        strokes: &[Stroke],
         quads: &[Quad],
         mirror: &Mirror,
         mirror_draws: &[Draw],

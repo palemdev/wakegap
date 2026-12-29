@@ -101,6 +101,7 @@ int32_t tb_gfx_shaders_load(const char *shader_dir) {
         [TB_SHADER_LINE_VERT] = {"line.vert", SPIRV_VERTEX},   [TB_SHADER_LINE_FRAG] = {"line.frag", SPIRV_FRAGMENT},
         [TB_SHADER_MAP_VERT] = {"map.vert", SPIRV_VERTEX},
         [TB_SHADER_LEAF_VERT] = {"leaf.vert", SPIRV_VERTEX},   [TB_SHADER_LEAF_FRAG] = {"leaf.frag", SPIRV_FRAGMENT},
+        [TB_SHADER_STROKE_VERT] = {"stroke.vert", SPIRV_VERTEX}, [TB_SHADER_STROKE_FRAG] = {"stroke.frag", SPIRV_FRAGMENT},
         [TB_SHADER_QUAD_VERT] = {"quad.vert", SPIRV_VERTEX},   [TB_SHADER_QUAD_FRAG] = {"quad.frag", SPIRV_FRAGMENT},
         [TB_SHADER_SCREEN_VERT] = {"screen.vert", SPIRV_VERTEX}, [TB_SHADER_PANE_VERT] = {"pane.vert", SPIRV_VERTEX},
     };

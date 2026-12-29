@@ -226,7 +226,7 @@ typedef struct TbStats {
     uint32_t image_ns;           // the whole image; 2^32 - 1 if it was longer
     uint32_t world_ns;           // meshes and lines, up to the finished picture of the world
     uint32_t shadows_ns;         // the shadow maps, which come first
-    uint32_t display_ns;         // the quads, and before them the world's picture made larger
+    uint32_t display_ns;         // the strokes and the quads, and before them the world's picture made larger
     // Of tb_graphics_set. What was wanted, or chosen if it was left to the backend, is in use from the next image on.
     uint32_t wanted_quality;     // TB_QUALITY_LOW to TB_QUALITY_HIGH
     uint32_t quality;            // in use
@@ -298,6 +298,15 @@ typedef struct TbQuad {
     uint32_t flags; // 0
 } TbQuad;
 
+// A line on the screen with round ends and smooth edges, in pixels from the top left, where a pixel's middle is at a half. The
+// ends are the middles of the round ones, so if both are the same, it is a disc. One thinner than a pixel is fainter instead.
+// One without a width above 0 isn't drawn.
+typedef struct TbStroke {
+    float x0, y0, x1, y1;
+    float width;
+    float colour[4]; // linear RGBA
+} TbStroke;
+
 // The light of the world. Colours are linear RGB, and a white surface that faces a sun of colour 1, and gets no other
 // light, looks as bright as 1. shaders/light.glsl says what the parts of the sky mean.
 typedef struct TbLight {
@@ -346,7 +355,7 @@ typedef struct TbCamera {
 } TbCamera;
 
 // A second view of the world on top of the first, such as a mirror. Its image is part of the world's, so it has that one's
-// scale and smooth edges, and the quads come over it. It throws no shadows of its own: its light has the maps of the
+// scale and smooth edges, and the strokes and the quads come over it. It throws no shadows of its own: its light has the maps of the
 // first camera's, for its own place.
 typedef struct TbMirror {
     TbCamera camera;   // a mirror image needs a view_projection that swaps left and right
@@ -356,8 +365,8 @@ typedef struct TbMirror {
 
 // What a monitor beside the middle one shows: the same world from the same place, in another direction and with the
 // camera's light. With a left and a right one, the image is cut into three parts at a third and two thirds of its width, to
-// the nearest pixel. The camera, the mirror and the quads are in the middle part then, and their places count from its top
-// left corner. Quads may reach beyond it.
+// the nearest pixel. The camera, the mirror, the strokes and the quads are in the middle part then, and their places count
+// from its top left corner. Strokes and quads may reach beyond it.
 typedef struct TbSide {
     float view_projection[16]; // as in TbCamera
     uint32_t draws;            // so many of `side_draws` are this one's, after those of the side before it
@@ -374,7 +383,7 @@ typedef struct TbEye {
 
 // What a headset shows: the world for two eyes, and in it a pane like a sheet of glass. The camera is in the middle between the
 // eyes then, and its own view_projection counts only for the pane. Both eyes have the same draws and lines and the camera's
-// light. The mirror and the quads are on the pane, and count their pixels from its top left corner.
+// light. The mirror, the strokes and the quads are on the pane, and count their pixels from its top left corner.
 typedef struct TbHeadset {
     TbEye eyes[TB_EYES];  // left and right
     float seat[16];       // from the seat of tb_vr_eyes to camera-relative world
@@ -392,7 +401,7 @@ typedef struct TbHeadset {
 #define TB_QUALITY_HIGH 3u   // finer shadows
 
 // From the next image on, also offscreen. `scale` says how large the world is drawn before it fills the image, in percent
-// of its width and height: 50 to 100, or 0 for 100, but 70 with the low quality. Quads keep their full size. If there isn't
+// of its width and height: 50 to 100, or 0 for 100, but 70 with the low quality. Strokes and quads keep their full size. If there isn't
 // enough memory, the settings stay as they were, and at the start or for a larger window the quality falls. TbStats tells.
 int32_t tb_graphics_set(uint32_t quality, uint32_t scale);
 
@@ -415,7 +424,8 @@ int32_t tb_texture_destroy(int32_t texture);
 // TB_ERR_GRAPHICS without memory for them; then all stays as it was.
 int32_t tb_images_set(uint32_t kind, uint32_t side, uint32_t layers, const uint8_t *blocks, size_t blocks_len);
 
-// Draws and presents one frame: the meshes, then the lines, the mirror and the quads. Returns TB_OK, TB_SKIPPED or an error.
+// Draws and presents one frame: the meshes, then the lines, the mirror, the strokes and the quads. Returns TB_OK,
+// TB_SKIPPED or an error.
 // `mirror` may be null for none. Of its draws, those with TB_DRAW_UNSEEN are left out.
 // `sides` are none, or the left and the right one. The two together have at most twice as many draws as an image without them,
 // and `side_draw_count` has to be the sum of theirs. Whatever throws a shadow on them has to be in `draws`.
@@ -435,6 +445,7 @@ int32_t tb_images_set(uint32_t kind, uint32_t side, uint32_t layers, const uint8
 // window then shows what the left eye sees, but only if it can take an image at once. Without one, the headset goes without.
 int32_t tb_frame_draw(const TbCamera *camera, const TbDraw *draws, size_t draw_count,
                       const TbLineVertex *lines, size_t line_vertex_count,
+                      const TbStroke *strokes, size_t stroke_count,
                       const TbQuad *quads, size_t quad_count,
                       const TbMirror *mirror, const TbDraw *mirror_draws, size_t mirror_draw_count,
                       const TbSide *sides, size_t side_count, const TbDraw *side_draws, size_t side_draw_count,
@@ -452,6 +463,7 @@ int32_t tb_frame_wait(void);
 int32_t tb_draw_offscreen(uint32_t width, uint32_t height, const TbCamera *camera,
                           const TbDraw *draws, size_t draw_count,
                           const TbLineVertex *lines, size_t line_vertex_count,
+                          const TbStroke *strokes, size_t stroke_count,
                           const TbQuad *quads, size_t quad_count,
                           const TbMirror *mirror, const TbDraw *mirror_draws, size_t mirror_draw_count,
                           const TbSide *sides, size_t side_count, const TbDraw *side_draws, size_t side_draw_count,

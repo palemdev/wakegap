@@ -286,16 +286,16 @@ impl Backend {
     /// Draws one frame in the window. With `Scene::headset` it goes there, if `HeadsetState::wants_picture`, and has to be for the
     /// last `eyes`. The window then shows what the left eye sees.
     pub fn draw(&mut self, scene: &Scene) -> Result<Frame, Error> {
-        let Scene { camera, draws, lines, quads, mirror, mirror_draws, sides, side_draws, headset } = *scene;
-        let code = value(ffi::tb_frame_draw(camera, draws, lines, quads, mirror, mirror_draws, sides, side_draws, headset))?;
+        let Scene { camera, draws, lines, strokes, quads, mirror, mirror_draws, sides, side_draws, headset } = *scene;
+        let code = value(ffi::tb_frame_draw(camera, draws, lines, strokes, quads, mirror, mirror_draws, sides, side_draws, headset))?;
         Ok(if code == ffi::SKIPPED { Frame::Skipped } else { Frame::Shown })
     }
 
     /// Draws into `rgba`, which has to have `width * height * 4` bytes. It needs no visible window.
     pub fn draw_offscreen(&mut self, width: u32, height: u32, scene: &Scene, rgba: &mut [u8]) -> Result<(), Error> {
-        let Scene { camera, draws, lines, quads, mirror, mirror_draws, sides, side_draws, headset } = *scene;
+        let Scene { camera, draws, lines, strokes, quads, mirror, mirror_draws, sides, side_draws, headset } = *scene;
         done(ffi::tb_draw_offscreen(
-            width, height, camera, draws, lines, quads, mirror, mirror_draws, sides, side_draws, headset, rgba,
+            width, height, camera, draws, lines, strokes, quads, mirror, mirror_draws, sides, side_draws, headset, rgba,
         ))
     }
 

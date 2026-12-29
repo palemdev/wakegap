@@ -10,7 +10,7 @@ typedef struct TbShown {
     TbView view;         // whose light the world has
     const float *matrix; // the camera's or the eye's; null: nothing of the world
     float clear[4];      // what is behind it all, multiplied by its alpha
-    bool has_display;    // the mirror and the quads
+    bool has_display;    // the mirror, the strokes and the quads
 } TbShown;
 
 static bool draws_are_good(const TbDraw *draws, size_t count) {
@@ -26,7 +26,7 @@ static int32_t scene_check(const TbScene *scene) {
     if (scene->draw_count > TB_MAX_DRAWS || scene->mirror_draw_count > TB_MAX_DRAWS ||
         scene->side_draw_count > TB_MAX_SIDE_DRAWS ||
         scene->line_vertex_count > TB_MAX_LINE_VERTICES ||
-        scene->quad_count > TB_MAX_QUADS) {
+        scene->stroke_count > TB_MAX_STROKES || scene->quad_count > TB_MAX_QUADS) {
         return TB_ERR_LIMIT;
     }
     if (!draws_are_good(scene->draws, scene->draw_count) ||
@@ -110,13 +110,14 @@ static void block_fill(TbContext *context, TbView view, const TbLight *light, co
 
 // Where each part of a scene is in the context's stream.
 typedef struct TbParts {
-    size_t lines, quads, mirror_draws, side_draws, end; // the draws are at 0
+    size_t lines, strokes, quads, mirror_draws, side_draws, end; // the draws are at 0
 } TbParts;
 
 static TbParts parts_of(const TbScene *scene) {
     TbParts at;
     at.lines = scene->draw_count * sizeof *scene->draws;
-    at.quads = at.lines + scene->line_vertex_count * sizeof *scene->lines;
+    at.strokes = at.lines + scene->line_vertex_count * sizeof *scene->lines;
+    at.quads = at.strokes + scene->stroke_count * sizeof *scene->strokes;
     at.mirror_draws = at.quads + scene->quad_count * sizeof *scene->quads;
     at.side_draws = at.mirror_draws + scene->mirror_draw_count * sizeof *scene->mirror_draws;
     at.end = at.side_draws + scene->side_draw_count * sizeof *scene->side_draws;
@@ -154,7 +155,8 @@ static int32_t buffers_fill(TbContext *context, const TbScene *scene) {
     }
     uint8_t *at = context->stream.alloc.mapped;
     part_copy(at, scene->draws, parts.lines);
-    part_copy(at + parts.lines, scene->lines, parts.quads - parts.lines);
+    part_copy(at + parts.lines, scene->lines, parts.strokes - parts.lines);
+    part_copy(at + parts.strokes, scene->strokes, parts.quads - parts.strokes);
     part_copy(at + parts.quads, scene->quads, parts.mirror_draws - parts.quads);
     part_copy(at + parts.mirror_draws, scene->mirror_draws, parts.side_draws - parts.mirror_draws);
     part_copy(at + parts.side_draws, scene->side_draws, parts.end - parts.side_draws);
@@ -250,14 +252,30 @@ static void record_lines(VkCommandBuffer cmd, VkBuffer stream, VkDeviceSize offs
     vkCmdDraw(cmd, (uint32_t)scene->line_vertex_count, 1, 0, 0);
 }
 
+// How the shaders of strokes and quads get from their pixels to the image.
+static void push_pixels(VkCommandBuffer cmd, const TbScene *scene, VkExtent2D extent) {
+    const float push[4] = {2.0f / (float)extent.width, 2.0f / (float)extent.height, (float)middle_of(scene, extent.width).from, 0.0f};
+    vkCmdPushConstants(cmd, tb_gfx.pipeline_layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof push, push);
+}
+
+static void record_strokes(VkCommandBuffer cmd, VkBuffer stream, VkDeviceSize offset, const TbScene *scene,
+                           VkExtent2D extent) {
+    if (scene->stroke_count == 0) {
+        return;
+    }
+    push_pixels(cmd, scene, extent);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, tb_gfx.pipelines[TB_PIPELINE_STROKE]);
+    vkCmdBindVertexBuffers(cmd, 0, 1, &stream, &offset);
+    vkCmdDraw(cmd, 4, (uint32_t)scene->stroke_count, 0, 0);
+}
+
 static void record_quads(VkCommandBuffer cmd, VkBuffer stream, VkDeviceSize offset, const TbScene *scene,
                          VkExtent2D extent) {
     if (scene->quad_count == 0) {
         return;
     }
-    const float push[4] = {2.0f / (float)extent.width, 2.0f / (float)extent.height, (float)middle_of(scene, extent.width).from, 0.0f};
+    push_pixels(cmd, scene, extent);
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, tb_gfx.pipelines[TB_PIPELINE_QUAD]);
-    vkCmdPushConstants(cmd, tb_gfx.pipeline_layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof push, push);
     vkCmdBindVertexBuffers(cmd, 0, 1, &stream, &offset);
     for (size_t first = 0, end = 0; first < scene->quad_count; first = end) {
         int32_t handle = scene->quads[first].texture;
@@ -533,6 +551,7 @@ static void record_flat(const TbContext *context, const TbShown *shown, const Tb
         record_screen(cmd, TB_PIPELINE_SCREEN, target->attachments->world_set);
     }
     if (shown->has_display) {
+        record_strokes(cmd, context->stream.handle, parts_of(shown->scene).strokes, shown->scene, target->extent);
         record_quads(cmd, context->stream.handle, parts_of(shown->scene).quads, shown->scene, target->extent);
     }
     vkCmdEndRendering(cmd);

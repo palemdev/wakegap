@@ -34,6 +34,7 @@ typedef struct PipelineDesc {
 // The GPU reads the interface's own structs, so their layout is fixed here.
 _Static_assert(sizeof(TbVertex) == 40 && sizeof(TbLineVertex) == 28, "vertex layout");
 _Static_assert(sizeof(TbDraw) == 88 && offsetof(TbDraw, tint) == 64, "draw layout");
+_Static_assert(sizeof(TbStroke) == 36 && offsetof(TbStroke, width) == 16 && offsetof(TbStroke, colour) == 20, "stroke layout");
 _Static_assert(sizeof(TbQuad) == 56 && offsetof(TbQuad, u0) == 16 && offsetof(TbQuad, colour) == 32, "quad layout");
 // A multiple of 256, which is as much as a GPU may ask for between two blocks in a buffer.
 _Static_assert(sizeof(TbFrameBlock) == 1280, "uniform block layout");
@@ -62,6 +63,14 @@ static const VkVertexInputBindingDescription line_bindings[] = {
 static const VkVertexInputAttributeDescription line_attributes[] = {
     {0, 0, VEC3, offsetof(TbLineVertex, position)},
     {1, 0, VEC4, offsetof(TbLineVertex, colour)},
+};
+static const VkVertexInputBindingDescription stroke_bindings[] = {
+    {0, sizeof(TbStroke), VK_VERTEX_INPUT_RATE_INSTANCE},
+};
+static const VkVertexInputAttributeDescription stroke_attributes[] = {
+    {0, 0, VEC4, offsetof(TbStroke, x0)},
+    {1, 0, VK_FORMAT_R32_SFLOAT, offsetof(TbStroke, width)},
+    {2, 0, VEC4, offsetof(TbStroke, colour)},
 };
 static const VkVertexInputBindingDescription quad_bindings[] = {
     {0, sizeof(TbQuad), VK_VERTEX_INPUT_RATE_INSTANCE},
@@ -143,6 +152,11 @@ static const PipelineDesc PIPELINES[TB_PIPELINE_COUNT] = {
     [TB_PIPELINE_SCREEN] = {
         TB_SHADER_SCREEN_VERT, TB_SHADER_QUAD_FRAG, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, NULL, 0, NULL, 0,
         false, false, VK_COMPARE_OP_ALWAYS, &OPAQUE, PASS_SCREEN, 0,
+    },
+    [TB_PIPELINE_STROKE] = {
+        TB_SHADER_STROKE_VERT, TB_SHADER_STROKE_FRAG, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP,
+        stroke_bindings, COUNT(stroke_bindings), stroke_attributes, COUNT(stroke_attributes),
+        false, false, VK_COMPARE_OP_ALWAYS, &OVER, PASS_SCREEN, 0,
     },
     [TB_PIPELINE_QUAD] = {
         TB_SHADER_QUAD_VERT, TB_SHADER_QUAD_FRAG, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP,

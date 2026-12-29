@@ -24,7 +24,7 @@ pub use device::{AllWheelAxes, Event, PadId, PadKind, WheelAxes, WheelId, WHEEL_
 pub use driver::{Aids, Command, ControlInput, Phase, RawInput, Source};
 pub use laps::{Lap, LapTime, LapTimes, TrackInfo};
 pub use picture::{
-    Camera, Draw, EyeView, Finish, Graphics, HeadEye, Headset, Images, Light, LineVertex, Material, Mesh, Mirror, Quad, Quality, Scene, Side, Shape, Texture,
+    Camera, Draw, EyeView, Finish, Graphics, HeadEye, Headset, Images, Light, LineVertex, Material, Mesh, Mirror, Quad, Quality, Scene, Side, Shape, Stroke, Texture,
     Vertex,
     WHITE,
 };

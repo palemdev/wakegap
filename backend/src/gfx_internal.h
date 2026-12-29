@@ -136,7 +136,7 @@ typedef struct TbContext {
     VkCommandPool pool;
     VkCommandBuffer cmd;
     uint64_t serial; // of its last submission
-    TbBuffer stream; // draws, lines, quads, and the mirror's and the sides' draws of a frame, or the staging buffer of an upload
+    TbBuffer stream; // draws, lines, strokes, quads, and the mirror's and the sides' draws of a frame, or the staging buffer of an upload
     TbBuffer block; // a TbFrameBlock for each view; null for uploads, as the next two
     VkDescriptorSet block_sets[TB_VIEW_COUNT]; // belong to frame_pool
     bool is_dark[TB_VIEW_COUNT]; // whether any lamp shines there
@@ -252,6 +252,8 @@ typedef enum TbShader {
     TB_SHADER_LEAF_FRAG,
     TB_SHADER_LINE_VERT,
     TB_SHADER_LINE_FRAG,
+    TB_SHADER_STROKE_VERT,
+    TB_SHADER_STROKE_FRAG,
     TB_SHADER_QUAD_VERT,
     TB_SHADER_QUAD_FRAG,
     TB_SHADER_SCREEN_VERT,
@@ -300,6 +302,7 @@ typedef enum TbPipeline {
     TB_PIPELINE_MAP,
     TB_PIPELINE_MAP_LEAVES,
     TB_PIPELINE_SCREEN, // the smaller world over the whole image
+    TB_PIPELINE_STROKE,
     TB_PIPELINE_QUAD,
     TB_PIPELINE_PANE, // an image that stands in the world, over all that is there
     TB_PIPELINE_COUNT

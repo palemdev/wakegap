@@ -137,9 +137,9 @@ static void call_all_refused(bool state_allowed, bool thread_allowed) {
     REFUSED(tb_mesh_destroy(-1));
     REFUSED(tb_texture_create(16, 16, bad, 1024));
     REFUSED(tb_texture_destroy(INT32_MAX));
-    REFUSED(tb_frame_draw(bad, bad, 1, bad, 2, bad, 1, bad, bad, 1, bad, 2, bad, 1, bad));
+    REFUSED(tb_frame_draw(bad, bad, 1, bad, 2, bad, 2, bad, 1, bad, bad, 1, bad, 2, bad, 1, bad));
     REFUSED(tb_frame_wait());
-    REFUSED(tb_draw_offscreen(16, 16, bad, bad, 1, bad, 2, bad, 1, bad, bad, 1, bad, 2, bad, 1, bad, bad, 1024));
+    REFUSED(tb_draw_offscreen(16, 16, bad, bad, 1, bad, 2, bad, 2, bad, 1, bad, bad, 1, bad, 2, bad, 1, bad, bad, 1024));
     REFUSED(tb_vr_state(bad));
     REFUSED(tb_vr_eyes(bad, 2));
     REFUSED(tb_vr_centre());
@@ -443,9 +443,9 @@ static void test_headless(void) {
     CHECK(tb_copy_text((const uint8_t *)"a", 1) == TB_ERR_STATE);
     TbCamera camera = good_camera();
     uint8_t rgba[2 * 3 * 4] = { 0 };
-    CHECK(tb_frame_draw(&camera, garbage(), 0, garbage(), 0, garbage(), 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL) == TB_ERR_STATE);
+    CHECK(tb_frame_draw(&camera, garbage(), 0, garbage(), 0, NULL, 0, garbage(), 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL) == TB_ERR_STATE);
     CHECK(tb_frame_wait() == TB_ERR_STATE);
-    CHECK(tb_draw_offscreen(2, 3, &camera, garbage(), 0, garbage(), 0, garbage(), 0,
+    CHECK(tb_draw_offscreen(2, 3, &camera, garbage(), 0, garbage(), 0, NULL, 0, garbage(), 0,
                             NULL, NULL, 0, NULL, 0, NULL, 0, NULL, rgba, sizeof rgba) == TB_OK);
     CHECK(rgba[0] == 0x5a && rgba[sizeof rgba - 1] == 0x5a);
     CHECK(tb_debug_provoke_validation() == TB_OK);
@@ -536,24 +536,29 @@ static void test_arguments(void) {
     quad.texture = texture;
     TbLineVertex lines[2];
     memset(lines, 0, sizeof lines);
-#define FRAME() tb_frame_draw(&camera, &draw, 1, lines, 2, &quad, 1, NULL, NULL, 0, NULL, 0, NULL, 0, NULL)
+    TbStroke strokes[2];
+    memset(strokes, 0, sizeof strokes);
+#define FRAME() tb_frame_draw(&camera, &draw, 1, lines, 2, strokes, 2, &quad, 1, NULL, NULL, 0, NULL, 0, NULL, 0, NULL)
     CHECK(FRAME() == TB_OK);
     CHECK(tb_frame_wait() == TB_OK);
-    CHECK(tb_frame_draw(&camera, garbage(), 0, garbage(), 0, garbage(), 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL) == TB_OK);
-    CHECK(tb_frame_draw(NULL, NULL, 0, NULL, 0, NULL, 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL) == TB_ERR_ARGUMENT);
-    CHECK(tb_frame_draw(&camera, NULL, 1, NULL, 0, NULL, 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL) == TB_ERR_ARGUMENT);
-    CHECK(tb_frame_draw(&camera, NULL, 0, NULL, 1, NULL, 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL) == TB_ERR_ARGUMENT);
-    CHECK(tb_frame_draw(&camera, NULL, 0, NULL, 0, NULL, 1, NULL, NULL, 0, NULL, 0, NULL, 0, NULL) == TB_ERR_ARGUMENT);
-    CHECK(tb_frame_draw(&camera, garbage(), TB_MAX_DRAWS + 1u, NULL, 0, NULL, 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL) == TB_ERR_ARGUMENT);
-    CHECK(tb_frame_draw(&camera, NULL, 0, garbage(), TB_MAX_LINE_VERTICES + 1u, NULL, 0,
+    CHECK(tb_frame_draw(&camera, garbage(), 0, garbage(), 0, garbage(), 0, garbage(), 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL) == TB_OK);
+    CHECK(tb_frame_draw(NULL, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL) == TB_ERR_ARGUMENT);
+    CHECK(tb_frame_draw(&camera, NULL, 1, NULL, 0, NULL, 0, NULL, 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL) == TB_ERR_ARGUMENT);
+    CHECK(tb_frame_draw(&camera, NULL, 0, NULL, 1, NULL, 0, NULL, 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL) == TB_ERR_ARGUMENT);
+    CHECK(tb_frame_draw(&camera, NULL, 0, NULL, 0, NULL, 0, NULL, 1, NULL, NULL, 0, NULL, 0, NULL, 0, NULL) == TB_ERR_ARGUMENT);
+    CHECK(tb_frame_draw(&camera, NULL, 0, NULL, 0, NULL, 1, NULL, 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL) == TB_ERR_ARGUMENT);
+    CHECK(tb_frame_draw(&camera, NULL, 0, NULL, 0, garbage(), TB_MAX_STROKES + 1u, NULL, 0,
                         NULL, NULL, 0, NULL, 0, NULL, 0, NULL) == TB_ERR_ARGUMENT);
-    CHECK(tb_frame_draw(&camera, NULL, 0, NULL, 0, garbage(), SIZE_MAX, NULL, NULL, 0, NULL, 0, NULL, 0, NULL) == TB_ERR_ARGUMENT);
+    CHECK(tb_frame_draw(&camera, garbage(), TB_MAX_DRAWS + 1u, NULL, 0, NULL, 0, NULL, 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL) == TB_ERR_ARGUMENT);
+    CHECK(tb_frame_draw(&camera, NULL, 0, garbage(), TB_MAX_LINE_VERTICES + 1u, NULL, 0, NULL, 0,
+                        NULL, NULL, 0, NULL, 0, NULL, 0, NULL) == TB_ERR_ARGUMENT);
+    CHECK(tb_frame_draw(&camera, NULL, 0, NULL, 0, NULL, 0, garbage(), SIZE_MAX, NULL, NULL, 0, NULL, 0, NULL, 0, NULL) == TB_ERR_ARGUMENT);
     TbMirror mirror = {.camera = camera, .place = {1, 2, UINT32_MAX, UINT32_MAX}};
-#define MIRRORED() tb_frame_draw(&camera, NULL, 0, NULL, 0, NULL, 0, &mirror, &draw, 1, NULL, 0, NULL, 0, NULL)
+#define MIRRORED() tb_frame_draw(&camera, NULL, 0, NULL, 0, NULL, 0, NULL, 0, &mirror, &draw, 1, NULL, 0, NULL, 0, NULL)
     CHECK(MIRRORED() == TB_OK);
-    CHECK(tb_frame_draw(&camera, NULL, 0, NULL, 0, NULL, 0, &mirror, garbage(), 0, NULL, 0, NULL, 0, NULL) == TB_OK);
-    CHECK(tb_frame_draw(&camera, NULL, 0, NULL, 0, NULL, 0, &mirror, NULL, 1, NULL, 0, NULL, 0, NULL) == TB_ERR_ARGUMENT);
-    CHECK(tb_frame_draw(&camera, NULL, 0, NULL, 0, NULL, 0, &mirror, garbage(), TB_MAX_DRAWS + 1u, NULL, 0, NULL, 0, NULL) == TB_ERR_ARGUMENT);
+    CHECK(tb_frame_draw(&camera, NULL, 0, NULL, 0, NULL, 0, NULL, 0, &mirror, garbage(), 0, NULL, 0, NULL, 0, NULL) == TB_OK);
+    CHECK(tb_frame_draw(&camera, NULL, 0, NULL, 0, NULL, 0, NULL, 0, &mirror, NULL, 1, NULL, 0, NULL, 0, NULL) == TB_ERR_ARGUMENT);
+    CHECK(tb_frame_draw(&camera, NULL, 0, NULL, 0, NULL, 0, NULL, 0, &mirror, garbage(), TB_MAX_DRAWS + 1u, NULL, 0, NULL, 0, NULL) == TB_ERR_ARGUMENT);
     for (size_t i = 0; i < sizeof mirror.camera / sizeof(float); i++) {
         float *part = (float *)&mirror.camera + i, was = *part;
         *part = NAN;
@@ -574,7 +579,7 @@ static void test_arguments(void) {
     memset(sides, 0, sizeof sides);
     TbDraw side_draws[2] = {draw, draw};
 #define BESIDE(count, draw_count) \
-    tb_frame_draw(&camera, NULL, 0, NULL, 0, NULL, 0, NULL, NULL, 0, sides, count, side_draws, draw_count, NULL)
+    tb_frame_draw(&camera, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, NULL, 0, sides, count, side_draws, draw_count, NULL)
     CHECK(BESIDE(2, 0) == TB_OK);
     sides[1].draws = 2;
     CHECK(BESIDE(2, 2) == TB_OK);
@@ -593,8 +598,8 @@ static void test_arguments(void) {
     sides[0].draws = sides[1].draws = 1;
     CHECK(BESIDE(SIZE_MAX, 2) == TB_ERR_ARGUMENT);
     CHECK(BESIDE(2, TB_MAX_SIDE_DRAWS + 1u) == TB_ERR_ARGUMENT);
-    CHECK(tb_frame_draw(&camera, NULL, 0, NULL, 0, NULL, 0, NULL, NULL, 0, NULL, 2, side_draws, 2, NULL) == TB_ERR_ARGUMENT);
-    CHECK(tb_frame_draw(&camera, NULL, 0, NULL, 0, NULL, 0, NULL, NULL, 0, sides, 2, NULL, 2, NULL) == TB_ERR_ARGUMENT);
+    CHECK(tb_frame_draw(&camera, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, NULL, 0, NULL, 2, side_draws, 2, NULL) == TB_ERR_ARGUMENT);
+    CHECK(tb_frame_draw(&camera, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, NULL, 0, sides, 2, NULL, 2, NULL) == TB_ERR_ARGUMENT);
     sides[1].view_projection[15] = NAN;
     CHECK(BESIDE(2, 2) == TB_ERR_ARGUMENT);
     sides[1].view_projection[15] = 0;
@@ -605,11 +610,11 @@ static void test_arguments(void) {
     CHECK(BESIDE(2, 2) == TB_ERR_ARGUMENT);
 
     TbHeadset headset = {.pane_width = 640, .pane_height = 360};
-#define SEEN() tb_frame_draw(&camera, NULL, 0, NULL, 0, NULL, 0, NULL, NULL, 0, NULL, 0, NULL, 0, &headset)
+#define SEEN() tb_frame_draw(&camera, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, NULL, 0, NULL, 0, NULL, 0, &headset)
     CHECK(SEEN() == TB_OK);
     sides[0].draws = sides[1].draws = 0;
     sides[1].view_projection[15] = 0;
-    CHECK(tb_frame_draw(&camera, NULL, 0, NULL, 0, NULL, 0, NULL, NULL, 0, sides, 2, NULL, 0, &headset) == TB_ERR_ARGUMENT);
+    CHECK(tb_frame_draw(&camera, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, NULL, 0, sides, 2, NULL, 0, &headset) == TB_ERR_ARGUMENT);
     for (int bit = 0; bit < 32; bit++) {
         headset.flags = 1u << bit;
         CHECK(SEEN() == (headset.flags == TB_PANE_HAS_WORLD ? TB_OK : TB_ERR_ARGUMENT));
@@ -631,6 +636,7 @@ static void test_arguments(void) {
     struct { void *data; size_t floats; } parts[] = {
         { &camera, sizeof camera / 4 }, { &draw, offsetof(TbDraw, mesh) / 4 },
         { &quad, offsetof(TbQuad, texture) / 4 }, { lines, sizeof lines / 4 },
+        { strokes, sizeof strokes / 4 },
     };
     const float hostile[] = { INFINITY, -INFINITY, NAN };
     for (size_t part = 0; part < COUNT(parts); part++) {
@@ -672,11 +678,11 @@ static void test_arguments(void) {
     quad.flags = 0;
 #undef FRAME
 
-    CHECK(tb_draw_offscreen(3, 2, &camera, &draw, 1, lines, 2, &quad, 1,
+    CHECK(tb_draw_offscreen(3, 2, &camera, &draw, 1, lines, 2, strokes, 2, &quad, 1,
                             NULL, NULL, 0, NULL, 0, NULL, 0, NULL, pixels, sizeof pixels) == TB_OK);
-    CHECK(tb_draw_offscreen(3, 2, &camera, NULL, 0, NULL, 0, NULL, 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL, pixels, 23) == TB_ERR_ARGUMENT);
-    CHECK(tb_draw_offscreen(3, 2, &camera, NULL, 0, NULL, 0, NULL, 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL, NULL, 24) == TB_ERR_ARGUMENT);
-    CHECK(tb_draw_offscreen(8193, 1, &camera, NULL, 0, NULL, 0, NULL, 0,
+    CHECK(tb_draw_offscreen(3, 2, &camera, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL, pixels, 23) == TB_ERR_ARGUMENT);
+    CHECK(tb_draw_offscreen(3, 2, &camera, NULL, 0, NULL, 0, NULL, 0, NULL, 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL, NULL, 24) == TB_ERR_ARGUMENT);
+    CHECK(tb_draw_offscreen(8193, 1, &camera, NULL, 0, NULL, 0, NULL, 0, NULL, 0,
                             NULL, NULL, 0, NULL, 0, NULL, 0, NULL, garbage(), 32772) == TB_ERR_ARGUMENT);
     CHECK(tb_mesh_destroy(mesh) == TB_OK && tb_mesh_destroy(mesh) == TB_ERR_ARGUMENT);
     CHECK(tb_texture_destroy(texture) == TB_OK && tb_texture_destroy(texture) == TB_ERR_ARGUMENT);
@@ -1516,6 +1522,11 @@ static void fuzz_scene(void) {
         fill_floats(lines.memory, lines.length * 7, hostile);
         valid = valid && floats_finite(lines.memory, lines.length * 7);
     }
+    Slice strokes = make_slice(sizeof(TbStroke), 40, TB_MAX_STROKES, hostile);
+    if (strokes.memory != NULL) {
+        fill_floats(strokes.memory, strokes.length * 9, hostile);
+        valid = valid && floats_finite(strokes.memory, strokes.length * 9);
+    }
     Slice quads = make_slice(sizeof(TbQuad), 20, TB_MAX_QUADS, hostile);
     TbQuad *quad = quads.memory;
     for (size_t i = 0; quad != NULL && i < quads.length; i++) {
@@ -1524,7 +1535,7 @@ static void fuzz_scene(void) {
         quad[i].flags = hostile && one_in(50) ? hostile_u32() : 0;
         valid = valid && quad[i].flags == 0 && floats_finite(&quad[i], 12) && quad[i].texture >= 0;
     }
-    valid = valid && draws.valid && mirror_draws.valid && side_draws.valid && lines.valid && quads.valid;
+    valid = valid && draws.valid && mirror_draws.valid && side_draws.valid && lines.valid && strokes.valid && quads.valid;
     const TbCamera *camera_address = &camera;
     if (hostile && one_in(30)) {
         camera_address = NULL;
@@ -1534,7 +1545,7 @@ static void fuzz_scene(void) {
     int32_t result;
     if (one_in(2)) {
         result = tb_frame_draw(camera_address, draws.address, draws.length, lines.address, lines.length,
-                               quads.address, quads.length, mirror_address, mirror_draws.address, mirror_draws.length,
+                               strokes.address, strokes.length, quads.address, quads.length, mirror_address, mirror_draws.address, mirror_draws.length,
                                side_address, side_count, side_draws.address, side_draws.length, headset_address);
     } else {
         uint32_t width = 1 + below(16), height = 1 + below(16);
@@ -1548,8 +1559,8 @@ static void fuzz_scene(void) {
             valid = valid && *side == was;
         }
         result = tb_draw_offscreen(width, height, camera_address, draws.address, draws.length, lines.address,
-                                   lines.length, quads.address, quads.length, mirror_address, mirror_draws.address,
-                                   mirror_draws.length,
+                                   lines.length, strokes.address, strokes.length, quads.address, quads.length,
+                                   mirror_address, mirror_draws.address, mirror_draws.length,
                                side_address, side_count, side_draws.address, side_draws.length, headset_address, rgba, length);
         free(rgba);
     }
@@ -1558,6 +1569,7 @@ static void fuzz_scene(void) {
     free(mirror_draws.memory);
     free(side_draws.memory);
     free(lines.memory);
+    free(strokes.memory);
     free(quads.memory);
 }
 

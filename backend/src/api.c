@@ -61,6 +61,7 @@ _Static_assert(sizeof(TbEye) == 19 * sizeof(float) && sizeof(TbHeadset) == 292
     && offsetof(TbHeadset, pane_width) == 70 * sizeof(float), "TbHeadset");
 _Static_assert(sizeof(TbVrState) == 64 && offsetof(TbVrState, state) == 40 && sizeof(TbVrEye) == 44, "TbVrState");
 _Static_assert(sizeof(TbDraw) == 88 && offsetof(TbDraw, mesh) == 20 * sizeof(float), "TbDraw");
+_Static_assert(sizeof(TbStroke) == 9 * sizeof(float), "TbStroke");
 _Static_assert(sizeof(TbQuad) == 56 && offsetof(TbQuad, texture) == 12 * sizeof(float), "TbQuad");
 // A browser has 32 bits. The largest products of checked lengths fit there too.
 _Static_assert((uint64_t)TB_MAX_VERTICES * sizeof(TbVertex) <= SIZE_MAX && (uint64_t)TB_MAX_INDICES * 4 <= SIZE_MAX
@@ -205,12 +206,14 @@ static bool valid_scene(TbScene *scene) {
     if (scene->camera == NULL
         || !valid_slice(scene->draws, scene->draw_count, TB_MAX_DRAWS)
         || !valid_slice(scene->lines, scene->line_vertex_count, TB_MAX_LINE_VERTICES)
+        || !valid_slice(scene->strokes, scene->stroke_count, TB_MAX_STROKES)
         || !valid_slice(scene->quads, scene->quad_count, TB_MAX_QUADS)
         || !valid_slice(scene->mirror_draws, scene->mirror_draw_count, TB_MAX_DRAWS)
         || !valid_slice(scene->sides, scene->side_count, TB_SIDES)
         || !valid_slice(scene->side_draws, scene->side_draw_count, TB_MAX_SIDE_DRAWS)) return false;
     if (scene->draw_count == 0) scene->draws = NULL;
     if (scene->line_vertex_count == 0) scene->lines = NULL;
+    if (scene->stroke_count == 0) scene->strokes = NULL;
     if (scene->quad_count == 0) scene->quads = NULL;
     if (scene->mirror_draw_count == 0) scene->mirror_draws = NULL;
     if (scene->side_count == 0) scene->sides = NULL;
@@ -228,6 +231,8 @@ static bool valid_scene(TbScene *scene) {
         const TbQuad *quad = &scene->quads[i];
         if (quad->flags != 0 || !all_finite(quad, offsetof(TbQuad, texture) / sizeof(float))) return false;
     }
+    if (scene->stroke_count != 0
+        && !all_finite(scene->strokes, scene->stroke_count * (sizeof(TbStroke) / sizeof(float)))) return false;
     return scene->line_vertex_count == 0
         || all_finite(scene->lines, scene->line_vertex_count * (sizeof(TbLineVertex) / sizeof(float)));
 }
@@ -581,13 +586,14 @@ int32_t tb_images_set(uint32_t kind, uint32_t side, uint32_t layers, const uint8
 // float and flag; the graphics part checks the handles. TB_ERR_STATE without a window.
 int32_t tb_frame_draw(const TbCamera *camera, const TbDraw *draws, size_t draw_count,
                       const TbLineVertex *lines, size_t line_vertex_count,
+                      const TbStroke *strokes, size_t stroke_count,
                       const TbQuad *quads, size_t quad_count,
                       const TbMirror *mirror, const TbDraw *mirror_draws, size_t mirror_draw_count,
                       const TbSide *sides, size_t side_count, const TbDraw *side_draws, size_t side_draw_count,
                       const TbHeadset *headset) {
     int32_t refused = admit();
     if (refused != TB_OK) return refused;
-    TbScene scene = { camera, draws, draw_count, lines, line_vertex_count, quads, quad_count,
+    TbScene scene = { camera, draws, draw_count, lines, line_vertex_count, strokes, stroke_count, quads, quad_count,
                       mirror, mirror_draws, mirror_draw_count, sides, side_count, side_draws, side_draw_count, headset };
     if (!valid_scene(&scene)) return TB_ERR_ARGUMENT;
     if (tb_platform_window() == NULL) return TB_ERR_STATE;
@@ -607,13 +613,14 @@ int32_t tb_frame_wait(void) {
 int32_t tb_draw_offscreen(uint32_t width, uint32_t height, const TbCamera *camera,
                           const TbDraw *draws, size_t draw_count,
                           const TbLineVertex *lines, size_t line_vertex_count,
+                          const TbStroke *strokes, size_t stroke_count,
                           const TbQuad *quads, size_t quad_count,
                           const TbMirror *mirror, const TbDraw *mirror_draws, size_t mirror_draw_count,
                           const TbSide *sides, size_t side_count, const TbDraw *side_draws, size_t side_draw_count,
                           const TbHeadset *headset, uint8_t *rgba, size_t rgba_len) {
     int32_t refused = admit();
     if (refused != TB_OK) return refused;
-    TbScene scene = { camera, draws, draw_count, lines, line_vertex_count, quads, quad_count,
+    TbScene scene = { camera, draws, draw_count, lines, line_vertex_count, strokes, stroke_count, quads, quad_count,
                       mirror, mirror_draws, mirror_draw_count, sides, side_count, side_draws, side_draw_count, headset };
     if (!valid_image(width, height, TB_MAX_OFFSCREEN_SIDE, rgba, rgba_len) || !valid_scene(&scene)) {
         return TB_ERR_ARGUMENT;
