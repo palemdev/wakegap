@@ -1,0 +1,12 @@
+#!/bin/bash
+# Proves, builds and tests everything, and draws the start page out of sight.
+set -euo pipefail
+cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/.."
+tools/rbuild build //...
+tools/rbuild test --test_tag_filters=-gpu //...
+mkdir -p target
+SDL_AUDIO_DRIVER=dummy timeout 100 tools/offscreen --beside bash -c '
+    set -e
+    bazel-bin/game/game bazel-bin/backend/shaders --picture target/start.ppm
+    bazel-bin/game/game bazel-bin/backend/shaders --frames 60'
+echo "check: all passed"

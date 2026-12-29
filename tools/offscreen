@@ -1,0 +1,4 @@
+#!/bin/bash
+# Runs a program that opens windows on an invisible desktop on the real graphics card. Trailbrake's script, since
+# both games have to wait for the same card. `tools/offscreen` without a command explains it.
+exec "${TRAILBRAKE:-/home/pat/Projects/trailbrake}/tools/offscreen" "$@"

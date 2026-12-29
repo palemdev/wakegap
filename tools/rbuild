@@ -1,0 +1,6 @@
+#!/bin/bash
+# Builds, proves and tests through the queue that this PC's Rattle projects share. `tools/rbuild --help` explains it.
+#
+# It is Trailbrake's own script and not a copy: each call sets the memory limits for all build trees, so an older
+# copy would lower them for the other game's builds too. It finds the worktree by the current folder.
+exec "${TRAILBRAKE:-/home/pat/Projects/trailbrake}/tools/rbuild" "$@"

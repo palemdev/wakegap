@@ -1,0 +1,33 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+_DEPS = [
+    "//backend/tb_backend",
+    "//game/canvas",
+    "//game/menu",
+    "//sim/math",
+    "//types:tb_types",
+    "@rattle//library/std",
+]
+
+# The one that counts: its verdict takes the backend's functions as axioms, and lists them in game.verdict.axioms.
+rattle_binary(
+    name = "game",
+    axioms = ["tb_backend::all::ffi::*"],
+    cc_deps = [],
+    const_eval = True,
+    foreign_stack = 4 << 20,
+    o3 = True,
+    proof_megabytes = 4500,
+    deps = _DEPS,
+)
+
+# The same program without proofs, for quick runs.
+rattle_binary(
+    name = "game_fast",
+    cc_deps = [],
+    const_eval = True,
+    foreign_stack = 4 << 20,
+    o3 = True,
+    proved = False,
+    deps = _DEPS,
+)

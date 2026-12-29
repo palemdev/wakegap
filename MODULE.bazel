@@ -1,6 +1,6 @@
-"""Trailbrake, a sim racing game in Rattle."""
+"""Wakegap, an air traffic control game in Rattle."""
 
-module(name = "trailbrake")
+module(name = "wakegap")
 
 # The path is absolute so that every worktree and build tree resolves it.
 bazel_dep(name = "rattle")
