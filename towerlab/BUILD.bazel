@@ -1,0 +1,27 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+_DEPS = [
+    "//sim/elementary",
+    "//sim/flight",
+    "//sim/math",
+    "@rattle//library/std",
+]
+
+# `const_eval` is for constants made of the types of `flight`.
+
+# The one that counts: it gets a verdict, at full optimisation.
+rattle_binary(
+    name = "towerlab",
+    const_eval = True,
+    o3 = True,
+    deps = _DEPS,
+)
+
+# The same program without proofs, for quick runs.
+rattle_binary(
+    name = "towerlab_fast",
+    const_eval = True,
+    o3 = True,
+    proved = False,
+    deps = _DEPS,
+)
