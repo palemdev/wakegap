@@ -1,0 +1,117 @@
+-- What the two loops of `conflicts` have found so far, and why each step keeps it.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_end, at_front
+from Rattle.separation.specs use Before, Conflict, Conflicts, In, Pair
+from Rattle.separation.types use Place
+from native.List use get_elem?, length, length-append
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none as None, some as Some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- `found` holds the conflicts before the pair `next`, and nothing else.
+pub record Found (limit : ℕ) (aircraft : List Place) (next : Pair) (found : List Pair) : Type 0 where
+  pub sound : (i j : ℕ) → In (i, j) found → Conflict limit aircraft i j × Before (i, j) next
+  pub complete : (i j : ℕ) → Conflict limit aircraft i j → Before (i, j) next → In (i, j) found
+  pub ordered : (m n : ℕ) (p q : Pair) → get_elem? found m ≡ Some p → get_elem? found n ≡ Some q → m < n
+      → Before p q
+
+mod _ {limit : ℕ} {aircraft : List Place} where
+
+  pub nothing_yet : Found limit aircraft (0, 1) []
+  nothing_yet = record {
+    sound = λ i j is. absurd (grind (is.1));
+    complete = λ i j is before. absurd (grind (is.2, before));
+    ordered = λ m n p q is. absurd (grind (is));
+  }
+
+  -- An element after a push was there before, or is the pushed one.
+  pub pushed : (found : List Pair) (new p : Pair) (n : ℕ) → get_elem? (found ++ [ new ]) n ≡ Some p
+      → ((n < length found) × (get_elem? found n ≡ Some p)) ⊎ ((n ≡ length found) × (p ≡ new))
+  pushed [] new p zero is = inr (refl, grind)
+  pushed [] new p (suc n) is = absurd (grind)
+  pushed (x ∷ found) new p zero is = inl (grind, is)
+  pushed (x ∷ found) new p (suc n) is = grind (pushed found new p n is)
+
+  in_pushed : (found : List Pair) (new : Pair) (i j : ℕ) → In (i, j) (found ++ [ new ])
+      → In (i, j) found ⊎ ((i, j) ≡ new)
+  in_pushed found new i j (n, is) = elim (pushed found new (i, j) n is) [
+      | inl old ↦ inl (n, old.1)
+      | inr last ↦ inr last.1
+    ]
+
+  -- What is before the next pair of a row is before this one, or is this one.
+  step : (i j k l : ℕ) → Before (k, l) (i, j + 1) → Before (k, l) (i, j) ⊎ ((k ≡ i) × (l ≡ j))
+  step i j k l (inl row) = inl (inl row)
+  step i j k l (inr (same, below)) =
+      let cases : (l < j) ⊎ (l ≡ j) = omega in
+      elim cases [ inl less ↦ inl (inr (same, less)) | inr equal ↦ inr (same, equal) ]
+
+  wider : (i j k l : ℕ) → Before (k, l) (i, j) → Before (k, l) (i, j + 1)
+  wider i j k l (inl row) = inl row
+  wider i j k l (inr (same, below)) = inr (same, omega)
+
+  pub push : (i j : ℕ) (found : List Pair) → Conflict limit aircraft i j → Found limit aircraft (i, j) found
+      → Found limit aircraft (i, j + 1) (found ++ [ (i, j) ])
+  push i j found is_one so_far = record {
+    sound = λ k l is. elim (in_pushed found (i, j) k l is) [
+        | inl old ↦ ((so_far.sound k l old).0, wider i j k l (so_far.sound k l old).1)
+        | inr new ↦
+            (subst (λ p. Conflict limit aircraft p.0 p.1) (sym new) is_one, inr (ap (λ p. p.0) new, grind only (new)))
+      ];
+    complete = λ k l is before. elim (step i j k l before) [
+        | inl old ↦
+            let (n, at) = so_far.complete k l is old in
+            (n, at_front found [ (i, j) ] n (at_bound found n at) ∙ at)
+        | inr (row, column) ↦ (length found, rw (row, column) (at_end found (i, j)))
+      ];
+    ordered = λ m n p q first later below.
+      elim (pushed found (i, j) p m first) [
+        | inl one ↦ elim (pushed found (i, j) q n later) [
+            | inl other ↦ so_far.ordered m n p q one.1 other.1 below
+            | inr last ↦ subst (Before p) (sym last.1) (so_far.sound p.0 p.1 (m, one.1)).1
+          ]
+        | inr end ↦ absurd (omega (end.0, below, at_bound (found ++ [ (i, j) ]) n later, length-append found [ (i, j) ]))
+      ];
+  }
+
+  pub skip : (i j : ℕ) (found : List Pair) → (Conflict limit aircraft i j → ⊥) → Found limit aircraft (i, j) found
+      → Found limit aircraft (i, j + 1) found
+  skip i j found is_none so_far = record {
+    sound = λ k l is. ((so_far.sound k l is).0, wider i j k l (so_far.sound k l is).1);
+    complete = λ k l is before. elim (step i j k l before) [
+        | inl old ↦ so_far.complete k l is old
+        | inr (row, column) ↦ absurd (is_none (subst (λ b. Conflict limit aircraft i b) column
+            (subst (λ a. Conflict limit aircraft a l) row is)))
+      ];
+    ordered = so_far.ordered;
+  }
+
+  -- After the last pair of a row comes the first of the next one.
+  pub next_row : (i j : ℕ) (found : List Pair) → length aircraft ≤ j → Found limit aircraft (i, j) found
+      → Found limit aircraft (i + 1, i + 1 + 1) found
+  next_row i j found is_end so_far = record {
+    sound = λ k l is. ((so_far.sound k l is).0, elim (so_far.sound k l is).1 [
+        | inl row ↦ inl omega
+        | inr same ↦ inl (omega (same.0))
+      ]);
+    complete = λ k l is before.
+      let cases : (k < i) ⊎ (k ≡ i) = elim before [
+          | inl row ↦ omega
+          | inr (same, below) ↦ absurd (omega (is.2, same, below))
+        ] in
+      so_far.complete k l is (elim cases [
+        | inl row ↦ inl row
+        | inr same ↦ inr (same, omega (at_bound aircraft l is.4, is_end))
+      ]);
+    ordered = so_far.ordered;
+  }
+
+  pub all_rows : (i j : ℕ) (found : List Pair) → length aircraft ≤ i → Found limit aircraft (i, j) found
+      → Conflicts limit aircraft found
+  all_rows i j found is_end so_far = record {
+    sound = λ k l is. (so_far.sound k l is).0;
+    complete = λ k l is. so_far.complete k l is (inl (omega (at_bound aircraft k is.3, is_end)));
+    ordered = so_far.ordered;
+  }

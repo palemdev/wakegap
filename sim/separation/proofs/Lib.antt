@@ -1,0 +1,59 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌%◌, ◌+◌
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.separation.crate.needs use
+    conflicts-loop-first-preserved-goal, conflicts-loop-second-preserved-goal,
+    conflicts-returns-goal
+from Rattle.separation.crate.proofs.Pairs use Found, all_rows, next_row, nothing_yet, push, skip
+from Rattle.separation.specs use LimitsAreRight, TooClose
+from RattleLanguage.Target use address_space
+from std.Logic use inl, inr
+from std.Path use refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub mod Pairs
+
+pub ruleset default_tactic = (auto, nothing_yet)
+
+pub limits_are_right : LimitsAreRight
+limits_are_right = (refl, refl, refl)
+
+pub conflicts-loop-second-preserved {𝓁} : conflicts-loop-second-preserved-goal {𝓁}
+conflicts-loop-second-preserved known =
+    let first = known.loop-first.first in
+    let second = known.loop-second.second in
+    let before = known.loop-second.found in
+    let next : second + 1 ≡ (second + 1) % address_space known.target = grind_qf in
+    let one = known.element-aircraft in
+    let other = known.element-aircraft-2 in
+    subst (λ n. Found known.args.limit known.args.aircraft.now (first, n) known.if-too_close.found) next
+      (elim known.if-too_close.branch [
+        | inl way ↦
+            subst (Found _ _ _) (sym (way.found-is ∙ way.push.ensures.value))
+              (push first second before
+                (one.value, other.value, grind_qf, one.is, other.is,
+                  known.too_close.ensures.exact.0 way.if-too_close.is)
+                known.loop-second.invariant)
+        | inr way ↦
+            subst (Found _ _ _) (sym way.found-is)
+              (skip first second before (λ is.
+                let same_one : is.0 ≡ one.value = cc only (is.3, one.is) in
+                let same_other : is.1 ≡ other.value = cc only (is.4, other.is) in
+                let close : TooClose known.args.limit one.value other.value =
+                  subst (λ p. TooClose known.args.limit p other.value) same_one
+                    (subst (TooClose known.args.limit is.0) same_other is.5) in
+                grind_qf only (known.too_close.ensures.exact.1 close, way.if-too_close.is)) known.loop-second.invariant)
+      ])
+
+pub conflicts-loop-first-preserved {𝓁} : conflicts-loop-first-preserved-goal {𝓁}
+conflicts-loop-first-preserved known =
+    let first = known.loop-first.first in
+    let next : first + 1 ≡ (first + 1) % address_space known.target = grind_qf in
+    subst (λ n. Found known.args.limit known.args.aircraft.now (n, n + 1) known.loop-second.found) next
+      (next_row first known.loop-second.second known.loop-second.found (grind_qf) known.loop-second.invariant)
+
+pub conflicts-returns {𝓁} : conflicts-returns-goal {𝓁}
+conflicts-returns known =
+    all_rows known.loop-first.first (known.loop-first.first + 1) known.loop-first.found
+      (grind_qf) known.loop-first.invariant

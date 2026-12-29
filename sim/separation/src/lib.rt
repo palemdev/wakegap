@@ -1,0 +1,96 @@
+//! The judge: which aircraft are too close to each other, and how far behind another one has to stay for its wake.
+//!
+//! It works in whole metres and feet, so that nothing here rounds. `specs/Lib.antt` states the rules, and each function
+//! is proved to give exactly what they say, for any input. Every function is `#[total]`, so it ends and never panics,
+//! and none has a `requires`.
+//!
+//! Stock Rust compiles the same code without its contracts, which `stock.py` takes out.
+
+#![targets("x86_64-linux")]
+
+#[cfg(test)]
+mod tests;
+
+/// 3 NM, the usual limit on the radar, in metres.
+pub const RADAR_LIMIT: u32 = 5_556;
+/// 5 NM, where the radar is worse, in metres.
+pub const WIDE_RADAR_LIMIT: u32 = 9_260;
+/// 2.5 NM, the reduced limit on final approach, in metres.
+pub const FINAL_APPROACH_LIMIT: u32 = 4_630;
+/// 1,000 ft, in feet. At this distance or more, aircraft may be above each other.
+pub const VERTICAL_LIMIT: u32 = 1_000;
+
+/// Where an aircraft is.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Place {
+    /// East, in metres.
+    pub x: i32,
+    /// North, in metres.
+    pub y: i32,
+    /// In feet.
+    pub altitude: i32,
+}
+
+/// How strong an aircraft's wake is, and how much it suffers from another's.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum WakeCategory {
+    Light,
+    Medium,
+    Heavy,
+    Super,
+}
+
+#[total]
+fn square(number: u32) -> u64
+    ensures { result ≡ number ^ 2 }
+{
+    number as u64 * number as u64
+}
+
+/// Whether two aircraft are nearer than `limit` metres on the map and also nearer than 1,000 ft in height. At exactly
+/// either limit they aren't too close.
+#[total]
+pub fn too_close(limit: u32, one: Place, other: Place) -> bool
+    ensures exact { result ≡ true ↔ specs.TooClose limit one other }
+    ensures symmetric { result ≡ true ↔ specs.TooClose limit other one }
+{
+    let east = square(one.x.abs_diff(other.x));
+    let north = square(one.y.abs_diff(other.y));
+    let is_near = east as u128 + (north as u128) < square(limit) as u128;
+    is_near && one.altitude.abs_diff(other.altitude) < VERTICAL_LIMIT
+}
+
+/// The least distance in metres behind an aircraft because of its wake, by ICAO Doc 4444, 8.7.3.5. `None` if its wake
+/// asks for no more than the radar does.
+#[total]
+pub fn wake_limit(ahead: WakeCategory, behind: WakeCategory) -> Option<u32>
+    ensures { result ≡ specs.wake_limit ahead behind }
+{
+    match (ahead, behind) {
+        (WakeCategory::Super, WakeCategory::Heavy) => Some(9_260),
+        (WakeCategory::Super, WakeCategory::Medium) => Some(12_964),
+        (WakeCategory::Super, WakeCategory::Light) => Some(14_816),
+        (WakeCategory::Heavy, WakeCategory::Heavy) => Some(7_408),
+        (WakeCategory::Heavy, WakeCategory::Medium) => Some(9_260),
+        (WakeCategory::Heavy, WakeCategory::Light) => Some(11_112),
+        (WakeCategory::Medium, WakeCategory::Light) => Some(9_260),
+        _ => None,
+    }
+}
+
+/// All pairs that are too close, as places in the slice. The lower one comes first in each pair, and the pairs are in
+/// order.
+#[total]
+pub fn conflicts(limit: u32, aircraft: &[Place]) -> Vec<(usize, usize)>
+    ensures { specs.Conflicts limit aircraft.now result }
+{
+    let mut found = Vec::new();
+    for first in 0..aircraft.len() {
+        for second in first + 1..aircraft.len() {
+            if too_close(limit, aircraft[first], aircraft[second]) {
+                found.push((first, second));
+            }
+        }
+    }
+    found
+}

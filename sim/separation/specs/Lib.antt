@@ -1,0 +1,75 @@
+-- The rules that the judge is proved to follow. Numbers here have no limit, so nothing overflows.
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌^◌
+from Rattle.separation.types use
+    FINAL_APPROACH_LIMIT, Heavy, Light, Medium, Place, RADAR_LIMIT, Super, WIDE_RADAR_LIMIT, WakeCategory
+from RattleIntegers.Integer use magnitude, ℤ, ◌-ℤ◌
+from native.List use get_elem?
+from std.List use List
+from std.Logic use ◌⊎◌
+from std.Option use Option, none as None, some as Some
+from std.Path use ◌≡◌
+
+-- ---- Two aircraft
+
+-- `magnitude` takes the sign away.
+abbrev pub distance : ℤ → ℤ → ℕ
+distance m n = magnitude (m -ℤ n)
+
+-- The distance on the map is below the limit, by Pythagoras, and the height between them is below 1,000 ft.
+abbrev pub TooClose : (limit : ℕ) → Place → Place → Type 0
+TooClose limit one other =
+    (distance one.x other.x ^ 2 + distance one.y other.y ^ 2 < limit ^ 2)
+    × (distance one.altitude other.altitude < 1000)
+
+-- ---- Nautical miles
+
+abbrev pub miles : ℕ → ℕ
+miles n = n * 1852
+
+-- `proofs/Lib.antt` proves this.
+abbrev pub LimitsAreRight : Type 0
+LimitsAreRight = (RADAR_LIMIT ≡ miles 3) × (WIDE_RADAR_LIMIT ≡ miles 5) × (2 * FINAL_APPROACH_LIMIT ≡ miles 5)
+
+-- ICAO Doc 4444, 8.7.3.5.
+abbrev pub wake_limit : (ahead behind : WakeCategory) → Option ℕ
+wake_limit Super Super = None
+wake_limit Super Heavy = Some (miles 5)
+wake_limit Super Medium = Some (miles 7)
+wake_limit Super Light = Some (miles 8)
+wake_limit Heavy Super = None
+wake_limit Heavy Heavy = Some (miles 4)
+wake_limit Heavy Medium = Some (miles 5)
+wake_limit Heavy Light = Some (miles 6)
+wake_limit Medium Super = None
+wake_limit Medium Heavy = None
+wake_limit Medium Medium = None
+wake_limit Medium Light = Some (miles 5)
+wake_limit Light _ = None
+
+-- ---- All aircraft
+
+abbrev pub Pair : Type 0
+Pair = ℕ × ℕ
+
+-- The aircraft at `i` and `j` exist, `i` is the lower, and they are too close.
+abbrev pub Conflict : (limit : ℕ) → List Place → (i j : ℕ) → Type 0
+Conflict limit aircraft i j =
+    (one other : Place)
+    × (i < j)
+    × (get_elem? aircraft i ≡ Some one)
+    × (get_elem? aircraft j ≡ Some other)
+    × TooClose limit one other
+
+abbrev pub In : Pair → List Pair → Type 0
+In pair list = (n : ℕ) × (get_elem? list n ≡ Some pair)
+
+abbrev pub Before : Pair → Pair → Type 0
+Before p q = (p.0 < q.0) ⊎ ((p.0 ≡ q.0) × (p.1 < q.1))
+
+pub record Conflicts (limit : ℕ) (aircraft : List Place) (result : List Pair) : Type 0 where
+  pub sound : (i j : ℕ) → In (i, j) result → Conflict limit aircraft i j
+  pub complete : (i j : ℕ) → Conflict limit aircraft i j → In (i, j) result
+  -- Each pair is before all later ones, so none is there twice.
+  pub ordered : (m n : ℕ) (p q : Pair) → get_elem? result m ≡ Some p → get_elem? result n ≡ Some q → m < n
+      → Before p q
