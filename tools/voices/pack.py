@@ -4,7 +4,7 @@
   tools/voices/pack.py RECORDINGS FILE VOICE...
 
 RECORDINGS has VOICE-PART.mp3 for each part of `texts.py`. Where cut.py goes wrong, VOICE-PART.cuts beside it says where
-the pieces are: a line with a piece, its begin and its end in s for each.
+pieces are: a line for each, with its name, its begin and its end in s. The other pieces are cut as usual.
 
 The file: lines of text, an empty line, and the samples. The first line is `wakegap voices 1`, and each other one is
 `VOICE PIECE BEGIN LENGTH`, in bytes from the empty line on and in samples. VOICE is a number from 0. The samples are at
@@ -71,16 +71,18 @@ def compress(samples):
 def part(job):
     folder, voice, name, sentences = job
     x = load(folder / f"{voice}-{name}.mp3")
+    cuts, doubts = cut(x, [text for first, _, second, _ in sentences for text in (first, second)])
+    found = dict(zip([piece for _, first, _, second in sentences for piece in (first, second)], cuts))
     by_hand = folder / f"{voice}-{name}.cuts"
-    if by_hand.exists():
-        found, doubts = [], []
-        for line in by_hand.read_text().splitlines():
-            piece, begin, end = line.split()
-            found.append((piece, x[int(float(begin) * RATE) : int(float(end) * RATE)]))
-    else:
-        cuts, doubts = cut(x, [text for first, _, second, _ in sentences for text in (first, second)])
-        found = zip([piece for _, first, _, second in sentences for piece in (first, second)], cuts)
-    done = [(piece, len(y), compress(y)) for piece, x in found if piece for y in [through_radio(x)]]
+    for line in by_hand.read_text().splitlines() if by_hand.exists() else []:
+        piece, begin, end = line.split()
+        if piece not in found:
+            sys.exit(f"{by_hand}: unknown piece {piece}")
+        y = x[int(float(begin) * RATE) : int(float(end) * RATE)].copy()
+        fade = int(0.025 * RATE)  # longer than cut.py's, since these may end in the middle of a sound
+        y[-fade:] *= np.linspace(1, 0, fade)
+        found[piece] = y
+    done = [(piece, len(y), compress(y)) for piece, x in found.items() if piece for y in [through_radio(x)]]
     return voice, name, done, doubts
 
 

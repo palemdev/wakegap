@@ -28,7 +28,7 @@ It takes about 7,900 credits, and ten recordings with the model `eleven_v4`.
 
 1. `tools/voices/texts.py FOLDER` writes the ten texts. Record each in one go, with the language set to English, but `airlines` without a language.
 2. Save them as `voices/recordings/NAME-PART.mp3`.
-3. `tools/voices/pack.py voices/recordings voices/pilots.voices david otto isla NAME`. It names what is doubtful. Where it cuts wrongly, a file `NAME-PART.cuts` says where the pieces are.
+3. `tools/voices/pack.py voices/recordings voices/pilots.voices david otto isla NAME`. It names what is doubtful. Where it cuts wrongly, a file `NAME-PART.cuts` says where those pieces are. Listen for words that weren't in the text: Isla said "seven thousand feet" where only "seven thousand" was asked for.
 4. Let somebody listen who can hear. An AI that can't must not judge it by numbers. GPT Astra can.
 
 What went wrong at first:
