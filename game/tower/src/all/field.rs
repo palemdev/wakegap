@@ -12,6 +12,8 @@ const OLD: Finish = Finish::new(Material::Asphalt, [0.120, 0.120, 0.120]);
 const SLABS: Finish = Finish::new(Material::Concrete, [0.36, 0.355, 0.34]);
 const WHITE: Finish = Finish::new(Material::Line, [0.78, 0.78, 0.76]);
 const YELLOW: Finish = Finish::new(Material::Line, [0.80, 0.52, 0.04]);
+/// Red lines on the apron.
+const EDGE: Finish = Finish::new(Material::Line, [0.62, 0.06, 0.04]);
 const WALL: Finish = Finish::new(Material::Concrete, [0.62, 0.61, 0.58]);
 const PANES: Finish = Finish::new(Material::Glass, [0.035, 0.06, 0.075]);
 const ROOF: Finish = Finish::new(Material::Steel, [0.46, 0.48, 0.50]);
@@ -104,18 +106,21 @@ fn runway(to: &mut Builder, length: f64) {
     number(to, length - 50.0, -1.0, [0, 6]);
 }
 
+/// The seven bars of a digit: top, middle, bottom, upper left, upper right, lower left, lower right. Each has its lower and upper
+/// end, of 9, and its left and right one, of 3.
+const BARS: [[f64; 4]; 7] =
+    [[8.2, 9.0, 0.0, 3.0], [4.1, 4.9, 0.0, 3.0], [0.0, 0.8, 0.0, 3.0], [4.5, 9.0, 0.0, 0.8], [4.5, 9.0, 2.2, 3.0], [0.0, 4.5, 0.0, 0.8], [0.0, 4.5, 2.2, 3.0]];
+const DIGITS: [u8; 10] = [0b1111101, 0b1010000, 0b0110111, 0b1010111, 0b1011010, 0b1001111, 0b1101111, 0b1010001, 0b1111111, 0b1011111];
+
+pub(super) fn bars(digit: usize) -> Vec<[f64; 4]> {
+    BARS.into_iter().enumerate().filter(|(i, _)| DIGITS[digit % 10] >> *i & 1 == 1).map(|(_, bar)| bar).collect()
+}
+
 /// Two digits as whoever lands sees them, 9 m high. `way` is 1 if they fly along x.
 fn number(to: &mut Builder, x: f64, way: f64, digits: [usize; 2]) {
-    // The seven bars of a digit: top, middle, bottom, upper left, upper right, lower left, lower right.
-    const BARS: [[f64; 4]; 7] =
-        [[8.2, 9.0, 0.0, 3.0], [4.1, 4.9, 0.0, 3.0], [0.0, 0.8, 0.0, 3.0], [4.5, 9.0, 0.0, 0.8], [4.5, 9.0, 2.2, 3.0], [0.0, 4.5, 0.0, 0.8], [0.0, 4.5, 2.2, 3.0]];
-    const DIGITS: [u8; 10] = [0b1111101, 0b1010000, 0b0110111, 0b1010111, 0b1011010, 0b1001111, 0b1101111, 0b1010001, 0b1111111, 0b1011111];
     for (i, digit) in digits.into_iter().enumerate() {
         let left = if i == 0 { 4.0 } else { -1.0 };
-        for (j, [from, up_to, start, end]) in BARS.into_iter().enumerate() {
-            if DIGITS[digit % 10] >> j & 1 == 0 {
-                continue;
-            }
+        for [from, up_to, start, end] in bars(digit) {
             let (one, two) = (x + way * 1.6 * from, x + way * 1.6 * up_to);
             let (three, four) = (way * (left - start), way * (left - end));
             to.floor([one.min(two), one.max(two)], [three.min(four), three.max(four)], PAINTED, WHITE);
@@ -139,11 +144,23 @@ fn lines(to: &mut Builder, length: f64) {
         paint([x - 0.25, x + 0.25], [plan::STAND - 38.0, LANE]);
         paint([x - 4.0, x + 4.0], [plan::STAND - 38.3, plan::STAND - 37.7]);
     }
+    // Around the vehicles between the stands, where no aircraft goes.
+    for i in 0..STANDS - 1 {
+        let (x, [from, end]) = (super::apron::between(i), super::apron::STRIP);
+        let half = super::apron::HALF_STRIP;
+        for side in [x - half, x + half] {
+            to.floor([side - 0.12, side + 0.12], [from, end], PAINTED, EDGE);
+        }
+        for y in [from, end] {
+            to.floor([x - half, x + half], [y - 0.12, y + 0.12], PAINTED, EDGE);
+        }
+    }
 }
 
 pub fn buildings() -> Shape {
     let mut to = Builder::new();
     terminal(&mut to);
+    super::apron::furnish(&mut to);
     for i in 0..3 {
         hangar(&mut to, 2_170.0 + 155.0 * i as f64);
     }
@@ -194,12 +211,15 @@ fn terminal(to: &mut Builder) {
     // A long hall in the middle, higher than the rest.
     to.block(vec3(1_250.0, back - 38.0, 0.0), vec3(1_560.0, back, 15.0), PANES);
     to.block(vec3(1_244.0, back - 42.0, 15.0), vec3(1_566.0, back + 6.0, 16.4), ROOF);
-    for i in 0..STANDS {
-        // From the terminal to the left side of an aircraft's nose.
-        let x = plan::stand(i) + 9.0;
-        to.block(vec3(x, front - 1.0, 4.3), vec3(x + 3.2, plan::STAND - 24.0, 7.2), GATE);
-        to.block(vec3(x - 1.0, plan::STAND - 27.0, 4.0), vec3(x + 4.0, plan::STAND - 22.0, 7.6), SHEET);
-        to.block(vec3(x + 1.0, plan::STAND - 25.0, 0.0), vec3(x + 2.0, plan::STAND - 24.0, 4.0), ROOF);
+    // Bands along the glass, and doors to the apron below it.
+    for z in [6.9, 9.7] {
+        to.block(vec3(from + 1.0, front - 1.0, z - 0.12), vec3(end - 1.0, front - 0.8, z + 0.12), GATE);
+    }
+    let mut x = from + 14.0;
+    while x < end - 10.0 {
+        to.block(vec3(x, front, 0.0), vec3(x + 5.0, front + 0.08, 3.4), SHEET);
+        to.block(vec3(x + 8.0, front, 0.0), vec3(x + 9.2, front + 0.08, 2.2), GATE);
+        x += 23.75;
     }
 }
 

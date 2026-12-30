@@ -16,15 +16,7 @@ pub(super) struct Builder {
 #[derive(Clone, Copy)]
 pub(super) enum Side {
     AwayFrom(Vec3),
-}
-
-/// Across a wing or a fin: a flat lozenge, whose thickest place is a third of the way back.
-#[derive(Clone, Copy)]
-pub(super) struct Section {
-    /// Its front edge.
-    pub front: Vec3,
-    pub chord: f64,
-    pub thick: f64,
+    Towards(Vec3),
 }
 
 /// A rectangle across the x axis, level at its top and bottom, which may differ in width.
@@ -71,7 +63,7 @@ impl Builder {
     }
 
     /// A flat face of a solid that has `inside` in it, with the corners in order around it.
-    fn face(&mut self, corners: [Vec3; 4], inside: Vec3, finish: Finish) {
+    pub fn face(&mut self, corners: [Vec3; 4], inside: Vec3, finish: Finish) {
         let [a, b, c, d] = corners;
         let across = (c - a).cross(d - b).normalized_or(UP);
         let middle = (a + b + c + d) * 0.25;
@@ -126,25 +118,6 @@ impl Builder {
         self.face([b, c, g, f], inside, finish);
         self.face([c, d, h, g], inside, finish);
         self.face([d, a, e, h], inside, finish);
-    }
-
-    /// A wing, a tailplane or a fin from its root to its tip. `across` is the way of its thickness.
-    pub fn wing(&mut self, root: Section, tip: Section, across: Vec3, finish: Finish) {
-        let ring = |section: &Section| {
-            let Section { front, chord, thick } = *section;
-            let thickest = front - FORWARD * (chord / 3.0);
-            [front, thickest + across * (0.5 * thick), front - FORWARD * chord, thickest - across * (0.5 * thick)]
-        };
-        let (one, two) = (ring(&root), ring(&tip));
-        let mut inside = ZERO;
-        for i in 0..4 {
-            inside += (one[i] + two[i]) * 0.125;
-        }
-        for i in 0..4 {
-            let next = (i + 1) % 4;
-            self.face([one[i], one[next], two[next], two[i]], inside, finish);
-        }
-        self.face(two, inside, finish);
     }
 
     /// A round thing about z, smooth all over, by its radius and height from its foot to its top.
@@ -254,6 +227,7 @@ fn is_outward(rows: &[Vec<Vec3>], side: Side) -> bool {
             let middle = (rows[i - 1][j - 1] + rows[i - 1][j] + rows[i][j] + rows[i][j - 1]) * 0.25;
             let out = match side {
                 Side::AwayFrom(point) => middle - point,
+                Side::Towards(point) => point - middle,
             };
             sum += cell(rows, i, j).dot(out);
         }

@@ -11,7 +11,7 @@
 //!       --frames N                       end after N images with a line of numbers, for tests. Keeps nothing without --data.
 //!   game SHADERS --picture FILE [WHAT]   one image as a PPM file, without a window. WHAT is `start`, `shift`, `both`,
 //!                                        `typing`, `drag`, `final`, `soon`, `close`, `paused`, `over`, `report`, `tower`,
-//!                                        `landing`, `apron`, `hills`, `near`, `ground`, `queue` or `land`
+//!                                        `landing`, `apron`, `hills`, `near`, `ground`, `queue`, `land` or `parade`
 
 mod pages;
 mod pictures;

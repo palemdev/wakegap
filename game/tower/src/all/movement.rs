@@ -32,6 +32,11 @@ const ALWAYS: [(usize, WakeCategory, &str); 5] = [
 ];
 
 /// Where an aircraft is and how it lies, with the ground below its wheels as its place.
+/// The flaps need so many s to go out or in.
+const FLAPS: f64 = 14.0;
+/// The spoilers go down below this speed, in m/s.
+const SPOILERS: f64 = 24.0;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pose {
     pub place: Vec3,
@@ -61,6 +66,10 @@ pub struct Shown {
     pub code: &'static str,
     pub pose: Pose,
     pub is_airborne: bool,
+    /// How far the flaps are out, 0 to 1.
+    pub flaps: f64,
+    /// The spoilers stand up, which push it onto its wheels.
+    pub has_spoilers: bool,
 }
 
 struct Mover {
@@ -73,6 +82,8 @@ struct Mover {
     back: f64,
     is_rolling_out: bool,
     is_airborne: bool,
+    flaps: f64,
+    has_spoilers: bool,
 }
 
 struct Guest {
@@ -151,6 +162,9 @@ impl Movement {
                 is.heading = there.heading;
             }
         }
+        let is_slow = !matches!(aircraft.phase, Phase::Free | Phase::Taxi(_) | Phase::Holding(_));
+        let flaps = if is_slow { 1.0 } else { 0.0 };
+        let has_spoilers = matches!(aircraft.phase, Phase::Ground(_)) && aircraft.airspeed > SPOILERS;
         match old {
             Some(i) => {
                 let mover = &mut self.movers[i];
@@ -159,6 +173,8 @@ impl Movement {
                 mover.is = is;
                 mover.back = back;
                 mover.is_airborne = is_airborne;
+                mover.flaps = toward(mover.flaps, flaps, STEP / FLAPS);
+                mover.has_spoilers = has_spoilers;
                 mover.is_rolling_out = matches!(aircraft.phase, Phase::Ground(_));
             }
             None => self.movers.push(Mover {
@@ -170,6 +186,8 @@ impl Movement {
                 back,
                 is_rolling_out: false,
                 is_airborne,
+                flaps,
+                has_spoilers,
             }),
         }
     }
@@ -190,23 +208,23 @@ impl Movement {
         let mut shown = Vec::with_capacity(self.movers.len() + self.guests.len() + ALWAYS.len());
         for mover in &self.movers {
             let pose = mover.was.blend(&mover.is, share);
-            shown.push(Shown { id: Some(mover.id), kind: mover.kind, code: mover.code, pose, is_airborne: mover.is_airborne });
+            shown.push(Shown { id: Some(mover.id), kind: mover.kind, code: mover.code, pose, is_airborne: mover.is_airborne, flaps: mover.flaps, has_spoilers: mover.has_spoilers });
         }
         for guest in &self.guests {
             let pose = guest.was.blend(&guest.is, share);
-            shown.push(Shown { id: None, kind: guest.kind, code: guest.code, pose, is_airborne: false });
+            shown.push(Shown { id: None, kind: guest.kind, code: guest.code, pose, is_airborne: false, flaps: 0.0, has_spoilers: false });
         }
         if let Some(parked) = &self.parked {
             for Parked { stand, call, performance, .. } in parked {
                 let (place, heading) = shift::on_stand(runway, *stand);
                 let pose = Pose { place, heading, ..LEVEL };
-                shown.push(Shown { id: None, kind: performance.wake, code: call.code, pose, is_airborne: false });
+                shown.push(Shown { id: None, kind: performance.wake, code: call.code, pose, is_airborne: false, flaps: 0.0, has_spoilers: false });
             }
             return shown;
         }
         for (stand, kind, code) in ALWAYS {
             let way = Way::new(vec![[plan::stand(stand), plan::LANE], [plan::stand(stand), plan::STAND]]);
-            shown.push(Shown { id: None, kind, code, pose: on_way(&way, way.length(), runway), is_airborne: false });
+            shown.push(Shown { id: None, kind, code, pose: on_way(&way, way.length(), runway), is_airborne: false, flaps: 0.0, has_spoilers: false });
         }
         shown
     }

@@ -18,7 +18,7 @@ tools/rbuild test --test_tag_filters=-gpu //... >target/tests.txt 2>&1 & tests=$
 SDL_AUDIO_DRIVER=dummy timeout 100 tools/offscreen --beside bash -c '
     set -e
     pictures=()
-    for what in start shift both typing drag final soon close paused over report tower landing apron hills near ground queue land; do
+    for what in start shift both typing drag final soon close paused over report tower landing apron hills near ground queue land parade; do
         bazel-bin/game/game bazel-bin/backend/shaders --picture target/$what.ppm $what & pictures+=($!)
     done
     for picture in "${pictures[@]}"; do wait "$picture"; done

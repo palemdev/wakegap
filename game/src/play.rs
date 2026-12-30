@@ -78,7 +78,7 @@ pub struct Table {
     /// What the loudspeaker hasn't got yet.
     sounds: Vec<sounds::Sound>,
     /// Those of `tower::shapes`.
-    meshes: Vec<Option<Mesh>>,
+    pub meshes: Vec<Option<Mesh>>,
 }
 
 /// Without `options` there is no window.

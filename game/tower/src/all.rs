@@ -4,9 +4,13 @@
 //! draws, and nothing changes the shift.
 
 mod aircraft;
+mod apron;
 mod field;
+mod form;
+mod gear;
 mod land;
 mod light;
+mod livery;
 mod look;
 mod mesh;
 mod movement;
@@ -24,7 +28,7 @@ use shift::{Airport, Id, Shift};
 use tb_types::{Camera, Draw, Mesh, Shape};
 
 const KINDS: [WakeCategory; 4] = [WakeCategory::Light, WakeCategory::Medium, WakeCategory::Heavy, WakeCategory::Super];
-/// The order of `shapes`: these, and then four parts of each kind of aircraft.
+/// The order of `shapes`: these, then so many parts of each kind of aircraft, and then the airlines' names for each kind.
 const SKY: usize = 0;
 const HILLS: usize = 1;
 const FIELDS: usize = 2;
@@ -32,7 +36,8 @@ const STANDS: usize = 3;
 const GROUND: usize = 4;
 const BUILDINGS: usize = 5;
 const AIRCRAFT: usize = 6;
-const PARTS: usize = 4;
+const PARTS: usize = 6;
+const NAMES: usize = AIRCRAFT + PARTS * KINDS.len();
 
 /// Aircraft have their wheels out below this height, in m.
 const GEAR: f64 = 600.0;
@@ -46,10 +51,13 @@ const NEARBY: f64 = 1_500.0;
 /// What there is to upload, in the order in which `world` wants the meshes. A shape may be empty.
 pub fn shapes(airport: &Airport) -> Vec<Shape> {
     let mut shapes = vec![land::sky(), land::hills(airport), land::fields(), land::stands(), field::ground(airport.length), field::buildings()];
+    let mut names = Vec::new();
     for kind in KINDS {
         let parts = aircraft::parts(kind);
-        shapes.extend([parts.painted, parts.hull, parts.gear, parts.propeller]);
+        shapes.extend([parts.painted, parts.hull, parts.gear, parts.propeller, parts.flaps, parts.spoilers]);
+        names.extend(parts.names);
     }
+    shapes.extend(names);
     shapes
 }
 
@@ -163,7 +171,8 @@ impl Tower {
         let mut focus = light::on_ground(eye, lens.forward, ground.z, NEARBY);
         let mut least = f64::INFINITY;
         let near_shadow = far_shadow | Draw::MAPS[0];
-        for Shown { kind, code, pose, .. } in &shown {
+        for shown in &shown {
+            let pose = &shown.pose;
             let away = pose.place - eye;
             let far = away.length();
             if !(far < FURTHEST) {
@@ -175,16 +184,9 @@ impl Tower {
                 least = aside;
                 focus = vec3(pose.place.x, pose.place.y, ground.z);
             }
-            let turn = plan::yaw(pose.heading).times(Quat::about(LEFT, -pose.pitch)).times(Quat::about(FORWARD, pose.bank));
-            let first = AIRCRAFT + PARTS * KINDS.iter().position(|other| other == kind).unwrap_or(1);
-            add(first, turn, pose.place, colour_of(code), near_shadow);
-            add(first + 1, turn, pose.place, PLAIN, near_shadow);
-            if height < GEAR {
-                add(first + 2, turn, pose.place, PLAIN, near_shadow);
-            }
-            for hub in aircraft::hubs(*kind).iter().flatten() {
-                let spin = Quat::about(FORWARD, SPINNING * ((self.tick % 100_000) as f64 + share));
-                add(first + 3, turn.times(spin), pose.place + turn.rotate(*hub), PLAIN, near_shadow);
+            let wheels = height < GEAR;
+            for (number, turn, place, tint) in dressed(shown, wheels, self.tick, share) {
+                add(number, turn, place, tint, near_shadow);
             }
         }
         let day = light::day();
@@ -193,6 +195,72 @@ impl Tower {
         let [red, green, blue] = light.horizon;
         (Camera { view_projection: lens.matrix(), clear_colour: [red, green, blue, 1.0], light }, draws)
     }
+}
+
+/// The shapes that make one aircraft, each with its turn, its place and its tint.
+fn dressed(shown: &Shown, has_wheels: bool, tick: u64, share: f64) -> Vec<(usize, Quat, Vec3, [f32; 4])> {
+    let Shown { kind, code, pose, flaps, has_spoilers, .. } = *shown;
+    let turn = plan::yaw(pose.heading).times(Quat::about(LEFT, -pose.pitch)).times(Quat::about(FORWARD, pose.bank));
+    let number = KINDS.iter().position(|other| *other == kind).unwrap_or(1);
+    let first = AIRCRAFT + PARTS * number;
+    let mut all = vec![(first, turn, pose.place, colour_of(code)), (first + 1, turn, pose.place, PLAIN)];
+    if has_wheels {
+        all.push((first + 2, turn, pose.place, PLAIN));
+    }
+    for hub in aircraft::hubs(kind).iter().flatten() {
+        let spin = Quat::about(FORWARD, SPINNING * ((tick % 100_000) as f64 + share));
+        all.push((first + 3, turn.times(spin), pose.place + turn.rotate(*hub), PLAIN));
+    }
+    if flaps > 0.02 {
+        all.push((first + 4, turn, pose.place + turn.rotate(aircraft::tucked(kind) * (1.0 - flaps)), PLAIN));
+    }
+    if has_spoilers {
+        all.push((first + 5, turn, pose.place, PLAIN));
+    }
+    if let Some(airline) = livery::AIRLINES.iter().position(|(other, _)| *other == code) {
+        all.push((NAMES + livery::AIRLINES.len() * number + airline, turn, pose.place, colour_of(code)));
+    }
+    all
+}
+
+/// All four kinds from close by, for pictures: on the taxiway as after a landing, seen from ahead and a little above.
+pub fn parade(airport: &Airport, meshes: &[Option<Mesh>], size: (u32, u32)) -> (Camera, Vec<Draw>) {
+    let tower = Tower::new(airport);
+    let eye = tower.place(1_214.0, -282.0, 9.0);
+    let ahead = tower.place(1_290.0, -212.0, 5.0);
+    let lens = Lens::new(&Look { field: 0.62, ..Look::towards(eye, ahead) }, size, size.0 as f64);
+    let ground = airport.runway.threshold;
+    let turn = plan::turn_of(&airport.runway);
+    let mut draws = Vec::new();
+    let near = Draw::MAPS[0] | Draw::MAPS[1] | Draw::MAPS[2];
+    let mut add = |number: usize, turn: Quat, place: Vec3, tint: [f32; 4], flags: u32| {
+        if let Some(Some(mesh)) = meshes.get(number) {
+            let transform = Mat4::of(&Mat3::of(turn, vec3(1.0, 1.0, 1.0)), place - eye).to_f32();
+            draws.push(Draw { flags, ..Draw::new(*mesh, transform, tint) });
+        }
+    };
+    add(SKY, IDENTITY, eye, PLAIN, 0);
+    add(HILLS, IDENTITY, ground, PLAIN, 0);
+    for number in [FIELDS, STANDS, GROUND, BUILDINGS] {
+        add(number, turn, ground, PLAIN, 0);
+    }
+    for (kind, code, x, y) in [
+        (WakeCategory::Light, "SPZ", 1_250.0, -252.0),
+        (WakeCategory::Medium, "KRA", 1_278.0, -228.0),
+        (WakeCategory::Heavy, "MWE", 1_322.0, -180.0),
+        (WakeCategory::Super, "ELS", 1_375.0, -104.0),
+    ] {
+        let pose = Pose { place: tower.place(x, y, 0.0), heading: airport.runway.heading + math::wrap_turn(std::f64::consts::PI + 0.12), pitch: 0.0, bank: 0.0 };
+        let shown = Shown { id: None, kind, code, pose, is_airborne: false, flaps: 1.0, has_spoilers: kind == WakeCategory::Medium };
+        for (number, turn, place, tint) in dressed(&shown, true, 0, 0.0) {
+            add(number, turn, place, tint, near);
+        }
+    }
+    let day = light::day();
+    let middle = vec3(ahead.x, ahead.y, ground.z);
+    let light = light::light(&day, eye, [middle, middle, middle]);
+    let [red, green, blue] = light.horizon;
+    (Camera { view_projection: lens.matrix(), clear_colour: [red, green, blue, 1.0], light }, draws)
 }
 
 const PLAIN: [f32; 4] = [1.0; 4];

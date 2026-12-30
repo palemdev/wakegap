@@ -173,7 +173,7 @@ fn write(table: &mut Table, text: &str) {
 pub fn picture(shaders: &str, path: &str, what: &str) -> Result<(), String> {
     let (mut backend, mut table) = open(None, shaders, SIZE)?;
     match what {
-        "start" => {}
+        "start" | "parade" => {}
         "shift" => run(&mut table, 0, 700, true),
         "both" => {
             run(&mut table, 2, 1000, true);
@@ -222,8 +222,14 @@ pub fn picture(shaders: &str, path: &str, what: &str) -> Result<(), String> {
         }
         _ => return Err(format!("there is no picture {what}")),
     }
-    let (strokes, quads) = table.picture(SIZE);
-    let (camera, draws) = table.world();
+    let (strokes, quads) = if what == "parade" { Default::default() } else { table.picture(SIZE) };
+    let (camera, draws) = match what {
+        "parade" => {
+            let airport = shift::moorfeld().map_err(|error| format!("moorfeld.airport, {error}"))?;
+            tower::parade(&airport, &table.meshes, SIZE)
+        }
+        _ => table.world(),
+    };
     let mut rgba = vec![0; SIZE.0 as usize * SIZE.1 as usize * 4];
     backend
         .draw_offscreen(SIZE.0, SIZE.1, &scene(&camera, &draws, &strokes, &quads), &mut rgba)

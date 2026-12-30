@@ -23,10 +23,10 @@ fn projected(lens: &Lens, away: Vec3) -> ([f64; 2], f64) {
 #[test]
 fn every_shape_is_whole() {
     let shapes = shapes(&moorfeld().unwrap());
-    assert!(shapes.len() == AIRCRAFT + PARTS * KINDS.len());
+    assert!(shapes.len() == NAMES + livery::AIRLINES.len() * KINDS.len());
     for (i, shape) in shapes.iter().enumerate() {
         // Only the propellers of jets are missing.
-        assert!(shape.indices.is_empty() == (i >= AIRCRAFT + PARTS && (i - AIRCRAFT) % PARTS == 3));
+        assert!(shape.indices.is_empty() == (i >= AIRCRAFT + PARTS && i < NAMES && (i - AIRCRAFT) % PARTS == 3));
         assert!(shape.indices.len() % 3 == 0 && shape.indices.iter().all(|index| (*index as usize) < shape.vertices.len()));
         assert!(shape.vertices.iter().all(|vertex| vertex.position.iter().chain(&vertex.colour).all(|part| part.is_finite())));
     }
@@ -52,7 +52,7 @@ fn worst(shape: &Shape) -> f64 {
 fn wings_and_hulls_look_outwards_and_stand_on_their_wheels() {
     for kind in KINDS {
         let parts = aircraft::parts(kind);
-        for shape in [&parts.painted, &parts.hull, &parts.gear] {
+        for shape in [&parts.painted, &parts.hull, &parts.gear, &parts.propeller, &parts.flaps, &parts.spoilers].into_iter().chain(&parts.names) {
             assert!(worst(shape) > -1e-3);
         }
         // A wheel has corners, so its lowest ones needn't touch the ground.
@@ -196,4 +196,26 @@ fn the_binoculars_follow_until_it_is_gone() {
 fn the_sun_is_where_it_belongs() {
     let sun = light::day().sun;
     assert!(sun.x < -0.3 && sun.y < -0.1 && sun.z > 0.4);
+}
+
+#[test]
+fn no_wing_reaches_the_vehicles_between_the_stands() {
+    for kind in KINDS {
+        let parts = aircraft::parts(kind);
+        let widest = [&parts.painted, &parts.hull].into_iter().flat_map(|shape| &shape.vertices).fold(0.0, |most: f32, vertex| most.max(vertex.position[1].abs()));
+        assert!((widest as f64) < apron::between(0) - plan::stand(0) - apron::HALF_STRIP - 0.9);
+    }
+}
+
+/// A little above what they have now, which takes 15 % longer to draw on the apron than the first, plain models did.
+#[test]
+fn shapes_are_small_enough() {
+    let shapes = shapes(&moorfeld().unwrap());
+    let triangles = |shape: &Shape| shape.indices.len() / 3;
+    for number in 0..KINDS.len() {
+        let first = AIRCRAFT + PARTS * number;
+        assert!(shapes[first..first + PARTS].iter().map(triangles).sum::<usize>() < 26_000);
+    }
+    assert!(shapes[NAMES..].iter().all(|shape| !shape.indices.is_empty() && triangles(shape) < 1_500));
+    assert!(triangles(&shapes[BUILDINGS]) < 110_000);
 }

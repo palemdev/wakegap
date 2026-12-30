@@ -196,6 +196,8 @@ M2 comes in three steps, each of which the owner tries before the next:
 
 **M2a is built** and approved (2026-12-30). `game/tower` has all of it as plain shapes made by code, and changes nothing in the shift. What moves on the ground beyond the shift's own aircraft is only a picture until M2b: the queue at the runway, the way to a stand, and those who are parked. A departure appears at the end of the queue.
 
+**The models have more detail** since after M2b (not approved yet): airframes with windows, doors, bent wing tips, engines, flaps that go out for the approach, spoilers and landing gear, the names of eight airlines, jointed bridges, and vehicles, masts and signs on the apron. All of it is still made by code. The vehicles stand still.
+
 **M2b is built** and approved (2026-12-30). The new shift "Tower and ground" has it, and the four before it run exactly as they did. It differs from the plan in this:
 
 - **What is proved** is the list of who may use the runway, in `sim/occupancy`. Which entry an aircraft gets, from what it was told and where it is, is decided by code in `sim/shift` that is only tested.
