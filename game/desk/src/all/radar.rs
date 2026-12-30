@@ -2,8 +2,8 @@
 
 use super::radio::{thousands, trouble, warning};
 use super::{Desk, Dial};
-use canvas::{Align, Colour, AMBER, QUIET};
-use flight::WakeCategory;
+use canvas::{Align, Colour, AMBER, INK, QUIET};
+use flight::{Phase, WakeCategory};
 use pilot::{feet_of, knots_of, MILE};
 use scope::{Look, Pen, Rings, Runway, Scope, Spot, Target, CHOSEN, DEPARTURE, NOTE, PLAIN, WARNING};
 use shift::{Craft, Id, Looming, Shift, LEAST_OUT, SECOND};
@@ -224,10 +224,9 @@ impl Desk {
         let line = self.draw_line(scope);
         let view = *scope.view();
         let (scale, height) = (view.scale(), view.size()[1]);
-        let mut write = |x: f64, y: f64, capital: f64, text: &str, colour: Colour| {
-            scope.canvas().text((x * scale).round(), y.round(), Align::Left, capital * scale, text, colour);
-        };
-        write(18.0, 32.0 * scale, 13.0, &format!("{} Approach", shift.airport.name), NOTE);
+        let mut write = |x: f64, y: f64, capital: f64, text: &str, colour: Colour| self.draw_words(scope, [x, y], capital, text, colour);
+        let place = if self.is_outside { "Tower" } else { "Approach" };
+        write(18.0, 32.0 * scale, 13.0, &format!("{} {place}", shift.airport.name), if self.is_outside { INK } else { NOTE });
         let close: Vec<String> = shift
             .incidents
             .iter()
@@ -253,6 +252,14 @@ impl Desk {
     /// What to do next. It goes away once it was done.
     fn hint(&self, shift: &Shift) -> Option<String> {
         let has_waiting = shift.craft.iter().any(|craft| craft.is_waiting() && !craft.told().is_released);
+        if self.is_outside {
+            let is_followed = self.tower.followed.is_some();
+            return Some(String::from(match (self.chosen, is_followed) {
+                (_, true) => "F or a drag lets go of it. V goes back to the radar.",
+                (Some(_), false) => "F follows the chosen aircraft. V goes back to the radar.",
+                _ => "Drag to look around, and turn the wheel for the binoculars. V goes back to the radar.",
+            }));
+        }
         if shift.craft.is_empty() {
             None
         } else if has_waiting && !self.learnt.take_off {
@@ -267,6 +274,8 @@ impl Desk {
             Some(String::from(
                 "Point it at the line to the runway, at most 45 degrees off, from 9 miles out or more. Then press I for the ILS.",
             ))
+        } else if !self.learnt.looking && shift.craft.iter().any(|craft| matches!(craft.flight.aircraft.phase, Phase::GlidePath(_))) {
+            Some(String::from("Press V to look out of the tower and see it land."))
         } else {
             None
         }

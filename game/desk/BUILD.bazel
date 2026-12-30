@@ -6,6 +6,7 @@ rattle_library(
     deps = [
         "//game/canvas",
         "//game/scope",
+        "//game/tower",
         "//sim/flight",
         "//sim/math",
         "//sim/pilot",

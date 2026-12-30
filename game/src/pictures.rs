@@ -3,9 +3,10 @@
 use super::pages;
 use super::play::{open, scene, Table};
 use controller::Controller;
+use flight::{Phase, WakeCategory};
 use pilot::Order;
-use shift::SECOND;
-use tb_types::{Camera, Event};
+use shift::{Craft, SECOND};
+use tb_types::Event;
 
 const SIZE: (u32, u32) = (1920, 1080);
 
@@ -41,6 +42,7 @@ fn run(table: &mut Table, number: usize, seconds: u64, is_guided: bool) {
             }
         }
         shift.step();
+        table.desk.watch(shift);
         // The radar has to see all of it for its trails.
         let mut wishes = Vec::new();
         table.desk.pass(0.0, shift, &mut wishes);
@@ -80,6 +82,46 @@ fn drag(table: &mut Table) {
     let mut wishes = Vec::new();
     table.desk.handle(&Event::MouseButton { button: 1, down: true, at: from }, shift, &mut wishes);
     table.desk.handle(&Event::MouseMove { x: 0.0, y: 0.0, at: [from[0] - 130, from[1] + 90] }, shift, &mut wishes);
+}
+
+/// Out of the tower after so many seconds, or as soon after that as there is an aircraft like that, which the binoculars then
+/// follow, nearer by so many notches of the wheel.
+fn outside(table: &mut Table, seconds: u64, is_wanted: fn(&Craft) -> bool, notches: f64) {
+    run(table, 3, seconds, true);
+    table.desk.look_outside(true);
+    let mut controller = Controller::new();
+    let Some(shift) = &mut table.shift else { return };
+    if notches <= 0.0 {
+        return;
+    }
+    while !shift.is_over() && !shift.craft.iter().any(is_wanted) {
+        for (id, order) in controller.think(shift) {
+            shift.instruct(id, order);
+        }
+        shift.step();
+        table.desk.watch(shift);
+    }
+    let Some(craft) = shift.craft.iter().find(|craft| is_wanted(craft)) else { return };
+    table.desk.choose(craft.id);
+    table.desk.follow(shift);
+    table.desk.handle(&Event::MouseWheel { x: 0.0, y: notches as f32 }, shift, &mut Vec::new());
+    for _ in 0..100 {
+        table.desk.pass(0.05, shift, &mut Vec::new());
+    }
+}
+
+/// Drags the view by so many pixels, and turns the wheel.
+fn look_at(table: &mut Table, by: [i32; 2], notches: f32) {
+    let Some(shift) = &table.shift else { return };
+    let (from, to) = ([700, 500], [700 - by[0], 500 - by[1]]);
+    for event in [
+        Event::MouseButton { button: 1, down: true, at: from },
+        Event::MouseMove { x: 0.0, y: 0.0, at: to },
+        Event::MouseButton { button: 1, down: false, at: to },
+        Event::MouseWheel { x: 0.0, y: notches },
+    ] {
+        table.desk.handle(&event, shift, &mut Vec::new());
+    }
 }
 
 /// Chooses the last departure of the list.
@@ -131,6 +173,20 @@ pub fn picture(shaders: &str, path: &str, what: &str) -> Result<(), String> {
             run(&mut table, 2, 7200, true);
             table.pass(0.0);
         }
+        "tower" => outside(&mut table, 1500, |_| false, 0.0),
+        "landing" => outside(&mut table, 1200, |craft| matches!(craft.flight.aircraft.phase, Phase::Flare(_)), 12.0),
+        "apron" => {
+            outside(&mut table, 2000, |_| false, 0.0);
+            look_at(&mut table, [3000, 100], 1.0);
+        }
+        "near" => {
+            let is_light = |craft: &Craft| craft.flight.performance.wake == WakeCategory::Light && matches!(craft.flight.aircraft.phase, Phase::Flare(_));
+            outside(&mut table, 600, is_light, 18.0);
+        }
+        "hills" => {
+            outside(&mut table, 900, |_| false, 0.0);
+            look_at(&mut table, [950, -60], 0.0);
+        }
         "report" => {
             run(&mut table, 2, 7200, false);
             table.pass(0.0);
@@ -138,9 +194,10 @@ pub fn picture(shaders: &str, path: &str, what: &str) -> Result<(), String> {
         _ => return Err(format!("there is no picture {what}")),
     }
     let (strokes, quads) = table.picture(SIZE);
+    let (camera, draws) = table.world();
     let mut rgba = vec![0; SIZE.0 as usize * SIZE.1 as usize * 4];
     backend
-        .draw_offscreen(SIZE.0, SIZE.1, &scene(&Camera::blank(scope::GROUND), &strokes, &quads), &mut rgba)
+        .draw_offscreen(SIZE.0, SIZE.1, &scene(&camera, &draws, &strokes, &quads), &mut rgba)
         .map_err(|error| format!("can't draw: {error:?}"))?;
     let mut bytes = format!("P6\n{} {}\n255\n", SIZE.0, SIZE.1).into_bytes();
     for pixel in rgba.chunks(4) {

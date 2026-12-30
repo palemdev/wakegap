@@ -180,9 +180,21 @@ If only the proof fails, the judge gets tests in its place and the game goes on.
 - **Recordings** are the orders with their ticks in memory. Nothing saves them to a file yet.
 - The timetable, the files of airports, aircraft and shifts, and their use of the judge are in `sim/shift`. The game picks one of the 20 tested seeds.
 
-**M1c is built** (2026-12-30) and waits for the owner to play it. It has warnings a minute ahead, the gaps on final, sounds, a rating whose best result is kept, and a harder shift, Rush hour. Whether one wants to play another shift is for the owner to say.
+**M1c is built** (2026-12-30), and the owner said to go on that day. It has warnings a minute ahead, the gaps on final, sounds, a rating whose best result is kept, and a harder shift, Rush hour.
 
 M1a is a thin slice through everything, by three agents: `flight` with `pilot`, the radar with the mouse, and the program itself. You play it before any interface is fixed. After that, one agent works on each package, as in Trailbrake's M1b.
+
+### M2
+
+M2 comes in three steps, each of which the owner tries before the next:
+
+| | Goal | Done when |
+|---|---|---|
+| M2a | Look out of the tower: the airport, the land and the aircraft in 3D by day, with binoculars, and all orders from there | You have watched your own arrivals land |
+| M2b | The ground: clearances to land, taxiing between stands and runway, and the runway's state, proved | You run arrivals, departures and the ground together |
+| M2c | Night, rain and fog | You run one hour of radar and tower together |
+
+**M2a is built** (2026-12-30) and waits for the owner. `game/tower` has all of it as plain shapes made by code, and changes nothing in the shift. What moves on the ground beyond the shift's own aircraft is only a picture until M2b: the queue at the runway, the way to a stand, and those who are parked. A departure appears at the end of the queue.
 
 ## 8. Voices
 

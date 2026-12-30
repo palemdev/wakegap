@@ -9,6 +9,7 @@ _DEPS = [
     "//game/scope",
     "//game/sounds",
     "//game/store",
+    "//game/tower",
     "//sim/controller",
     "//sim/flight",
     "//sim/pilot",

@@ -1,0 +1,299 @@
+//! Puts shapes together from flat, round and smooth pieces.
+
+use math::{vec3, Quat, Vec3, FORWARD, IDENTITY, UP, ZERO};
+use tb_types::{Finish, Material, Shape};
+
+pub(super) struct Builder {
+    shape: Shape,
+    /// What is added next is turned by the first, and then moved by the second.
+    pub turn: Quat,
+    pub offset: Vec3,
+    /// How much of the sky what is added next sees, 0 to 1.
+    pub open: f64,
+}
+
+/// Which side of a surface is its outside.
+#[derive(Clone, Copy)]
+pub(super) enum Side {
+    AwayFrom(Vec3),
+}
+
+/// Across a wing or a fin: a flat lozenge, whose thickest place is a third of the way back.
+#[derive(Clone, Copy)]
+pub(super) struct Section {
+    /// Its front edge.
+    pub front: Vec3,
+    pub chord: f64,
+    pub thick: f64,
+}
+
+/// A rectangle across the x axis, level at its top and bottom, which may differ in width.
+#[derive(Clone, Copy)]
+pub(super) struct Slice {
+    pub x: f64,
+    pub low: f64,
+    pub high: f64,
+    /// Half its width at the bottom and at the top.
+    pub half_low: f64,
+    pub half_high: f64,
+}
+
+pub(super) fn slice(x: f64, low: f64, high: f64, half: f64) -> Slice {
+    Slice { x, low, high, half_low: half, half_high: half }
+}
+
+/// How clearly the bands of mown grass show, 0 to 1.
+const MOWN: f64 = 0.45;
+
+impl Builder {
+    pub fn new() -> Builder {
+        Builder { shape: Shape { vertices: Vec::new(), indices: Vec::new() }, turn: IDENTITY, offset: ZERO, open: 1.0 }
+    }
+
+    pub fn finish(self) -> Shape {
+        self.shape
+    }
+
+    /// Gives its index.
+    pub fn vertex(&mut self, position: Vec3, normal: Vec3, finish: Finish) -> u32 {
+        let position = self.turn.rotate(position) + self.offset;
+        let normal = self.turn.rotate(normal);
+        let index = self.shape.vertices.len() as u32;
+        self.shape.vertices.push(finish.seeing(finish.open * self.open).vertex(position, normal));
+        index
+    }
+
+    /// Two triangles, with the corners in order around it.
+    pub fn joined(&mut self, a: u32, b: u32, c: u32, d: u32) {
+        for index in [a, b, c, a, c, d] {
+            self.shape.indices.push(index);
+        }
+    }
+
+    /// A flat face of a solid that has `inside` in it, with the corners in order around it.
+    fn face(&mut self, corners: [Vec3; 4], inside: Vec3, finish: Finish) {
+        let [a, b, c, d] = corners;
+        let across = (c - a).cross(d - b).normalized_or(UP);
+        let middle = (a + b + c + d) * 0.25;
+        let is_outward = across.dot(middle - inside) >= 0.0;
+        let normal = if is_outward { across } else { -across };
+        let (i, j, k, l) = (
+            self.vertex(a, normal, finish),
+            self.vertex(b, normal, finish),
+            self.vertex(c, normal, finish),
+            self.vertex(d, normal, finish),
+        );
+        if is_outward { self.joined(i, j, k, l) } else { self.joined(i, l, k, j) }
+    }
+
+    /// A smooth surface through rows of points, which all have the same length. It may close to a ring along the rows.
+    pub fn surface(&mut self, rows: &[Vec<Vec3>], side: Side, finish: Finish) {
+        let sign = if is_outward(rows, side) { 1.0 } else { -1.0 };
+        let mut normals = normals(rows);
+        for row in &mut normals {
+            for normal in row {
+                *normal = *normal * sign;
+            }
+        }
+        self.surface_with(rows, &normals, finish);
+    }
+
+    /// The same with the normals known.
+    pub fn surface_with(&mut self, rows: &[Vec<Vec3>], normals: &[Vec<Vec3>], finish: Finish) {
+        let mut before: Vec<u32> = Vec::new();
+        for (i, (points, across)) in rows.iter().zip(normals).enumerate() {
+            let mut row = Vec::new();
+            for (point, normal) in points.iter().zip(across) {
+                row.push(self.vertex(*point, *normal, finish));
+            }
+            for j in 1..row.len().min(before.len()) {
+                let (a, b, c, d) = (before[j - 1], before[j], row[j], row[j - 1]);
+                let is_outward = cell(rows, i, j).dot(across[j] + across[j - 1]) >= 0.0;
+                if is_outward { self.joined(a, b, c, d) } else { self.joined(a, d, c, b) }
+            }
+            before = row;
+        }
+    }
+
+    /// What lies between two slices whose middles are at `y`.
+    pub fn solid(&mut self, y: f64, back: Slice, front: Slice, finish: Finish) {
+        let [a, b, c, d] = corners(y, back);
+        let [e, f, g, h] = corners(y, front);
+        let inside = (a + b + c + d + e + f + g + h) * 0.125;
+        self.face([a, b, c, d], inside, finish);
+        self.face([e, f, g, h], inside, finish);
+        self.face([a, b, f, e], inside, finish);
+        self.face([b, c, g, f], inside, finish);
+        self.face([c, d, h, g], inside, finish);
+        self.face([d, a, e, h], inside, finish);
+    }
+
+    /// A wing, a tailplane or a fin from its root to its tip. `across` is the way of its thickness.
+    pub fn wing(&mut self, root: Section, tip: Section, across: Vec3, finish: Finish) {
+        let ring = |section: &Section| {
+            let Section { front, chord, thick } = *section;
+            let thickest = front - FORWARD * (chord / 3.0);
+            [front, thickest + across * (0.5 * thick), front - FORWARD * chord, thickest - across * (0.5 * thick)]
+        };
+        let (one, two) = (ring(&root), ring(&tip));
+        let mut inside = ZERO;
+        for i in 0..4 {
+            inside += (one[i] + two[i]) * 0.125;
+        }
+        for i in 0..4 {
+            let next = (i + 1) % 4;
+            self.face([one[i], one[next], two[next], two[i]], inside, finish);
+        }
+        self.face(two, inside, finish);
+    }
+
+    /// A round thing about z, smooth all over, by its radius and height from its foot to its top.
+    pub fn crown(&mut self, profile: &[(f64, f64)], sides: usize, finish: Finish) {
+        let mut rows = Vec::with_capacity(profile.len());
+        let mut middle = 0.0;
+        for &(radius, z) in profile {
+            let mut row = Vec::with_capacity(sides + 1);
+            for side in 0..sides + 1 {
+                let angle = angles_of(side % sides.max(1), sides).0;
+                row.push(vec3(radius * angle.cos(), radius * angle.sin(), z));
+            }
+            rows.push(row);
+            middle += z / profile.len() as f64;
+        }
+        self.surface(&rows, Side::AwayFrom(vec3(0.0, 0.0, middle)), finish);
+    }
+
+    /// A closed round body along x, by its middle's x and z and its radius from its tail to its nose.
+    pub fn body(&mut self, y: f64, stations: &[(f64, f64, f64)], sides: usize, finish: Finish) {
+        let mut rows = Vec::with_capacity(stations.len());
+        let (mut middle, mut count) = (ZERO, 0.0);
+        for &(x, z, radius) in stations {
+            let mut row = Vec::with_capacity(sides + 1);
+            for side in 0..sides + 1 {
+                let angle = angles_of(side % sides.max(1), sides).0;
+                row.push(vec3(x, y + radius * angle.cos(), z + radius * angle.sin()));
+            }
+            rows.push(row);
+            middle += vec3(x, y, z);
+            count += 1.0;
+        }
+        self.surface(&rows, Side::AwayFrom(middle * (1.0 / count)), finish);
+    }
+
+    /// A level rectangle, seen from above. `place` runs along x and y, for what its material has along the ground. Grass is
+    /// mown in bands across x.
+    pub fn floor(&mut self, x: [f64; 2], y: [f64; 2], z: f64, finish: Finish) {
+        self.floor_under(x, y, z, finish, Material::Rubber, 0.0);
+    }
+
+    /// The same with a share of another material on it.
+    pub fn floor_under(&mut self, x: [f64; 2], y: [f64; 2], z: f64, finish: Finish, other: Material, share: f64) {
+        let mut corners = [0; 4];
+        for (corner, at) in corners.iter_mut().zip([[x[0], y[0]], [x[1], y[0]], [x[1], y[1]], [x[0], y[1]]]) {
+            *corner = self.vertex(vec3(at[0], at[1], z), UP, finish);
+            if let Some(vertex) = self.shape.vertices.last_mut() {
+                let place = if finish.material == Material::Grass { [at[0], MOWN] } else { at };
+                *vertex = vertex.placed(place).under(other, share);
+            }
+        }
+        self.joined(corners[0], corners[1], corners[2], corners[3]);
+    }
+
+    /// From one corner to the opposite one.
+    pub fn block(&mut self, from: Vec3, to: Vec3, finish: Finish) {
+        let half = 0.5 * (to.y - from.y);
+        self.solid(0.5 * (from.y + to.y), slice(from.x, from.z, to.z, half), slice(to.x, from.z, to.z, half), finish);
+    }
+
+    /// A piece of a surface of revolution about z, between two points (radius, z) and two angles. Outside is to the
+    /// right on the way from the first point to the second, if the radius goes right and z goes up.
+    pub fn sector(&mut self, from: (f64, f64), to: (f64, f64), angles: (f64, f64), finish: Finish) {
+        let slope = vec3(to.1 - from.1, 0.0, from.0 - to.0).normalized_or(FORWARD);
+        let start = Quat::about(UP, angles.0);
+        let end = Quat::about(UP, angles.1);
+        let (low, high) = (vec3(from.0, 0.0, from.1), vec3(to.0, 0.0, to.1));
+        let (i, j, k, l) = (
+            self.vertex(start.rotate(low), start.rotate(slope), finish),
+            self.vertex(end.rotate(low), end.rotate(slope), finish),
+            self.vertex(end.rotate(high), end.rotate(slope), finish),
+            self.vertex(start.rotate(high), start.rotate(slope), finish),
+        );
+        self.joined(i, j, k, l);
+    }
+
+    /// The whole way round, for each step from one point of `profile` to the next.
+    pub fn round(&mut self, profile: &[(f64, f64)], sides: usize, finish: Finish) {
+        for i in 1..profile.len() {
+            for side in 0..sides {
+                self.sector(profile[i - 1], profile[i], angles_of(side, sides), finish);
+            }
+        }
+    }
+}
+
+/// Where one of `sides` equal parts of a circle begins and ends.
+pub(super) fn angles_of(side: usize, sides: usize) -> (f64, f64) {
+    let step = 2.0 * std::f64::consts::PI / sides as f64;
+    (side as f64 * step, (side + 1) as f64 * step)
+}
+
+fn corners(y: f64, slice: Slice) -> [Vec3; 4] {
+    [
+        vec3(slice.x, y - slice.half_low, slice.low),
+        vec3(slice.x, y + slice.half_low, slice.low),
+        vec3(slice.x, y + slice.half_high, slice.high),
+        vec3(slice.x, y - slice.half_high, slice.high),
+    ]
+}
+
+/// The sum over all cells, so that a surface that turns away here and there still counts as a whole.
+fn is_outward(rows: &[Vec<Vec3>], side: Side) -> bool {
+    let mut sum = 0.0;
+    for i in 1..rows.len() {
+        for j in 1..rows[i].len().min(rows[i - 1].len()) {
+            let middle = (rows[i - 1][j - 1] + rows[i - 1][j] + rows[i][j] + rows[i][j - 1]) * 0.25;
+            let out = match side {
+                Side::AwayFrom(point) => middle - point,
+            };
+            sum += cell(rows, i, j).dot(out);
+        }
+    }
+    sum >= 0.0
+}
+
+/// Out of the cell before point `j` of row `i`, and longer for a larger one. Both are at least 1.
+fn cell(rows: &[Vec<Vec3>], i: usize, j: usize) -> Vec3 {
+    let (back, front) = (&rows[i - 1], &rows[i]);
+    if j < back.len() && j < front.len() { (front[j] - back[j - 1]).cross(front[j - 1] - back[j]) } else { ZERO }
+}
+
+/// At each point, the mean of the cells around it.
+fn normals(rows: &[Vec<Vec3>]) -> Vec<Vec<Vec3>> {
+    let mut all = Vec::new();
+    for i in 0..rows.len() {
+        let count = rows[i].len();
+        let is_ring = count > 2 && (rows[i][0] - rows[i][count - 1]).length() < 1e-9;
+        // Of the cells before and after this row that lie between points `j - 1` and `j`.
+        let pair = |j: usize| {
+            let before = if i > 0 { cell(rows, i, j) } else { ZERO };
+            if i + 1 < rows.len() { before + cell(rows, i + 1, j) } else { before }
+        };
+        let mut row = Vec::new();
+        for j in 0..count {
+            let mut sum = ZERO;
+            if j > 0 {
+                sum += pair(j);
+            } else if is_ring {
+                sum += pair(count - 1);
+            }
+            if j + 1 < count {
+                sum += pair(j + 1);
+            } else if is_ring {
+                sum += pair(1);
+            }
+            row.push((sum * 1e3).normalized_or(UP));
+        }
+        all.push(row);
+    }
+    all
+}

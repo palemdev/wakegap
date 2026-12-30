@@ -2,7 +2,7 @@
 
 A realistic air traffic control game with its own engine, to be written in [Rattle](https://github.com/anthropics/rattle). You guide aircraft in on the radar and run the tower of one airport.
 
-**Status:** four shifts can be played on the radar, with the mouse or typed orders. In the later ones, arrivals and departures share a runway between high ground, with wind and with the wake of heavy aircraft. The tower and voices are still missing. [docs/PLAN.md](docs/PLAN.md) has the plan, [docs/trials](docs/trials) what was tried first, and [docs/concept.html](docs/concept.html) a drawing of the main screen.
+**Status:** four shifts can be played on the radar, with the mouse or typed orders. In the later ones, arrivals and departures share a runway between high ground, with wind and with the wake of heavy aircraft. From the tower you can watch them land and take off in 3D. Landing clearances, taxiing, night and voices are still missing. [docs/PLAN.md](docs/PLAN.md) has the plan, [docs/trials](docs/trials) what was tried first, and [docs/concept.html](docs/concept.html) a drawing of the main screen.
 
 ## Playing
 
@@ -11,7 +11,7 @@ tools/rbuild build //game //backend:shaders
 bazel-bin/game/game bazel-bin/backend/shaders
 ```
 
-`tools/install-test "Rush Hour" -- --shift 3` installs it as an app of its own instead, "Wakegap Test Rush Hour", which opens right in that shift. `tools/install-test` alone explains the rest.
+`tools/install-test "Rush Hour" -- --shift 3` installs it as an app of its own instead, "Wakegap Test Rush Hour", which opens right in that shift. `tools/install-test` alone explains the rest. With `--after 1180` the computer plays the first 1,180 seconds, and `--tower` begins with the view out of the tower.
 
 | To | Do |
 |---|---|
@@ -22,6 +22,9 @@ bazel-bin/game/game bazel-bin/backend/shaders
 | Clear it for take-off | Click it in the list and press T |
 | Type orders | Enter, then for example `MWE308 L270 A40 S180 ILS`, and Enter again |
 | Stop time, or make it run 1, 2, 4 or 8 times as fast | Space, or 1 to 4 |
+| Look out of the tower, or go back to the radar | V |
+| Look around from the tower | Drag, and turn the wheel for the binoculars |
+| Follow the chosen aircraft with them | F |
 | Zoom | Turn the wheel beside all aircraft |
 | Turn the sound off or on | M |
 | Cover the screen | F11 |
@@ -33,6 +36,8 @@ Typed orders are `H`, `L` or `R` with a heading, `A` with a height (`A40` is 4,0
 Behind heavy aircraft the distance is greater, from 4 to 8 NM by [ICAO's table](docs/PLAN.md), and after a heavy take-off the next aircraft waits for up to 3 minutes, which the list counts down. The radar marks them with H and S, and light ones with L. A departure leaves by its gate at 8,000 ft or more. Nobody may fly lower over high ground than the number on it.
 
 The radar looks a minute ahead: a dashed amber line joins two aircraft that will get too close if nobody acts. Between two on final, it says how many miles there are and how many there have to be: `5.2 / 5`. A departure in the list shows how far out the next arrival is.
+
+The view out of the tower shows the same shift, and the panel with the orders stays beside it. Aircraft that taxi there after landing are only a picture so far: the shift is done with them once they have slowed down.
 
 After a shift you get a rating: 1 if nobody left the wrong way, 2 if also nothing went wrong and nobody went around, and 3 if the mean delay was also no longer than the computer's. The best one of each shift and the sound setting are kept in `~/.local/share/wakegap/results.txt`, or in the folder of `--data`.
 

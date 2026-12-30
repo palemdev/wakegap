@@ -1,4 +1,5 @@
-//! The controller's desk: the radar with the mouse on it, and beside it a panel with the aircraft, the orders and the radio.
+//! The controller's desk: the radar or the view out of the tower with the mouse on it, and beside it a panel with the
+//! aircraft, the orders and the radio.
 //!
 //! It never changes the shift. What the player does comes out as a `Wish`, and the program passes it on. The radar shows
 //! where aircraft were when its antenna last swept them, which is up to 4 s ago.
@@ -7,6 +8,7 @@ mod panel;
 mod radar;
 mod radio;
 mod typing;
+mod window;
 #[cfg(test)]
 mod tests;
 
@@ -14,17 +16,20 @@ use canvas::Area;
 use math::{clamp, clamp_finite};
 use pilot::{Order, Told, LEAST_FEET, MILE, MOST_FEET};
 use scope::View;
-use shift::{Id, Looming, Shift};
+use shift::{Airport, Id, Looming, Shift};
 use tb_types::{Event, Quad, Stroke, Texture};
+use tower::Tower;
 
 pub use radio::{phrase, trouble, warning};
 
 use radar::Radar;
 
 /// SDL's numbers of keys.
+const KEY_F: u32 = 9;
 const KEY_I: u32 = 12;
 const KEY_M: u32 = 16;
 const KEY_T: u32 = 23;
+const KEY_V: u32 = 25;
 const KEY_1: u32 = 30;
 const KEY_4: u32 = 33;
 const KEY_ENTER: u32 = 40;
@@ -108,6 +113,7 @@ struct Learnt {
     height: bool,
     approach: bool,
     take_off: bool,
+    looking: bool,
 }
 
 pub struct Desk {
@@ -125,6 +131,13 @@ pub struct Desk {
     is_paused: bool,
     learnt: Learnt,
     radar: Radar,
+    tower: Tower,
+    /// One looks out of the tower, and not at the radar.
+    is_outside: bool,
+    /// The pointer turns the view, and was here last.
+    turning: Option<[f64; 2]>,
+    /// The part of a step of the shift that has passed since its last one.
+    share: f64,
     /// Where the aircraft and their labels are in the last picture, and the panel's buttons.
     targets: Vec<(Id, [f64; 2], Area)>,
     buttons: Vec<(Area, Press)>,
@@ -132,7 +145,7 @@ pub struct Desk {
 
 impl Desk {
     /// `letters` is the texture that was made of `canvas::letters`.
-    pub fn new(letters: Texture, size: (u32, u32)) -> Desk {
+    pub fn new(letters: Texture, size: (u32, u32), airport: &Airport) -> Desk {
         Desk {
             letters,
             size,
@@ -146,14 +159,19 @@ impl Desk {
             is_paused: false,
             learnt: Learnt::default(),
             radar: Radar::new(),
+            tower: Tower::new(airport),
+            is_outside: false,
+            turning: None,
+            share: 1.0,
             targets: Vec::new(),
             buttons: Vec::new(),
         }
     }
 
     /// For another shift. The window and what the player has learnt stay.
-    pub fn clear(&mut self) {
-        let mut fresh = Desk::new(self.letters, self.size);
+    pub fn clear(&mut self, airport: &Airport) {
+        let mut fresh = Desk::new(self.letters, self.size, airport);
+        fresh.is_outside = self.is_outside;
         fresh.span = self.span;
         fresh.learnt = self.learnt;
         *self = fresh;
@@ -173,6 +191,10 @@ impl Desk {
     /// What will go wrong soon, as of the last sweep of the antenna.
     pub fn looming(&self) -> &[Looming] {
         &self.radar.looming
+    }
+
+    pub fn choose(&mut self, id: Id) {
+        self.chosen = Some(id);
     }
 
     /// Where an aircraft is in the last picture.
@@ -215,6 +237,7 @@ impl Desk {
         match *event {
             Event::MouseMove { at, .. } => {
                 self.pointer = [at[0] as f64, at[1] as f64];
+                self.turn_view();
                 let far = DRAG * scale_of(self.size);
                 if let Some(drag) = &mut self.drag {
                     let moved = (self.pointer[0] - drag.from[0]).hypot(self.pointer[1] - drag.from[1]);
@@ -235,6 +258,7 @@ impl Desk {
                     }
                 }
                 self.drag = None;
+                self.turning = None;
             }
             Event::MouseButton { button: RIGHT, down: true, .. } => {
                 self.drag = None;
@@ -244,7 +268,10 @@ impl Desk {
             Event::Typed(letter) => self.type_letter(letter),
             Event::Key { scancode, down: true } if self.line.is_some() => self.typing_key(scancode, shift, wishes),
             Event::Key { scancode, down: true } => self.key(scancode, shift, wishes),
-            Event::Focus(false) | Event::Minimised(true) => self.drag = None,
+            Event::Focus(false) | Event::Minimised(true) => {
+                self.drag = None;
+                self.turning = None;
+            }
             Event::Resized { width, height } => self.resize((width, height)),
             _ => {}
         }
@@ -268,6 +295,10 @@ impl Desk {
             return;
         }
         self.chosen = self.aircraft_at(self.pointer);
+        if self.is_outside {
+            self.turning = Some(self.pointer);
+            return;
+        }
         self.drag = self.chosen.map(|id| Drag { id, from: self.pointer, is_drawn: false });
     }
 
@@ -279,6 +310,8 @@ impl Desk {
                 wishes.push(Wish::Menu);
             }
             KEY_SPACE => self.is_paused = !self.is_paused,
+            KEY_V => self.look_outside(!self.is_outside),
+            KEY_F if self.is_outside => self.follow(shift),
             KEY_M => wishes.push(Wish::Sound),
             KEY_ENTER | KEY_OTHER_ENTER => {
                 self.drag = None;
@@ -306,6 +339,10 @@ impl Desk {
     fn wheel(&mut self, y: f64, shift: &Shift, wishes: &mut Vec<Wish>) {
         let notches = clamp_finite(y, -10.0, 10.0);
         if notches == 0.0 || self.pointer[0] >= self.panel_left() {
+            return;
+        }
+        if self.is_outside {
+            self.tower.look.zoom(notches);
             return;
         }
         if let Some(id) = self.aircraft_at(self.pointer) {
@@ -373,6 +410,7 @@ impl Desk {
     /// Once per picture, also in a pause. `seconds` are those of the clock.
     pub fn pass(&mut self, seconds: f64, shift: &Shift, wishes: &mut Vec<Wish>) {
         self.radar.sweep(shift);
+        self.tower.pass(seconds, self.share);
         self.chosen = self.chosen.filter(|&id| shift.find(id).is_some());
         self.drag = self.drag.filter(|drag| shift.find(drag.id).is_some());
         self.dialled = self.dialled.filter(|dialled| shift.find(dialled.id).is_some());

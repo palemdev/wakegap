@@ -12,10 +12,14 @@ struct Player {
     sheet: Sheet,
 }
 
+fn player(size: (u32, u32), shift: Shift) -> Player {
+    Player { desk: Desk::new(Texture(1), size, &shift.airport), shift, sheet: Sheet::new() }
+}
+
 impl Player {
     /// Some seconds after the first aircraft came, with a picture on the screen.
     fn new(size: (u32, u32)) -> Player {
-        let mut player = Player { desk: Desk::new(Texture(1), size), shift: Shift::first(), sheet: Sheet::new() };
+        let mut player = player(size, Shift::first());
         for _ in 0..5 * SECOND {
             player.shift.step();
         }
@@ -67,7 +71,7 @@ fn heading(degrees: u32) -> Wish {
 
 #[test]
 fn a_new_aircraft_shows_at_once_and_the_others_wait_for_the_antenna() {
-    let mut player = Player { desk: Desk::new(Texture(1), SIZE), shift: Shift::first(), sheet: Sheet::new() };
+    let mut player = player(SIZE, Shift::first());
     let mut places = Vec::new();
     for tick in 0..103 * SECOND {
         player.shift.step();
@@ -280,7 +284,7 @@ fn a_mistake_in_a_line_stays_there_to_be_put_right() {
 
 #[test]
 fn a_departure_is_cleared_with_a_key_or_the_panel() {
-    let mut player = Player { desk: Desk::new(Texture(1), SIZE), shift: Shift::load(1, 1).unwrap(), sheet: Sheet::new() };
+    let mut player = player(SIZE, Shift::load(1, 1).unwrap());
     while !player.shift.craft.iter().any(|craft| craft.is_waiting()) {
         player.shift.step();
     }
@@ -301,7 +305,7 @@ fn a_departure_is_cleared_with_a_key_or_the_panel() {
 
 #[test]
 fn a_long_list_still_fits() {
-    let mut player = Player { desk: Desk::new(Texture(1), SIZE), shift: Shift::load(1, 1).unwrap(), sheet: Sheet::new() };
+    let mut player = player(SIZE, Shift::load(1, 1).unwrap());
     // Nobody is told anything, so departures pile up.
     for _ in 0..1800 * SECOND {
         player.shift.step();
@@ -334,4 +338,39 @@ fn m_is_for_the_sound_but_also_a_letter() {
     assert!(player.send(key(KEY_M)) == [Wish::Sound]);
     player.send(key(KEY_ENTER));
     assert!(player.send(key(KEY_M)).is_empty());
+}
+
+#[test]
+fn from_the_tower_the_mouse_looks_around_and_orders_go_on() {
+    let mut player = Player::new(SIZE);
+    assert!(player.desk.world(&[]).is_none());
+    player.send(key(KEY_V));
+    player.desk.watch(&player.shift);
+    player.look();
+    assert!(player.desk.world(&[]).is_some());
+    // A drag turns the view, gives no heading, and the wheel gives no height.
+    let before = player.desk.tower.look;
+    player.click([600, 500], true);
+    player.move_to([700, 520]);
+    assert!(player.click([700, 520], false).is_empty() && player.desk.tower.look != before && player.desk.drag.is_none());
+    let field = player.desk.tower.look.field;
+    assert!(player.send(Event::MouseWheel { x: 0.0, y: 1.0 }).is_empty() && player.desk.dialled.is_none() && player.desk.tower.look.field < field);
+    // The panel and the keys work as ever.
+    let at = player.button(Press::Choose(0));
+    player.click(at, true);
+    player.send(key(KEY_F));
+    assert!(player.desk.tower.followed == Some(0));
+    for _ in 0..100 {
+        player.pass(0.05);
+    }
+    player.look();
+    let [x, y] = player.desk.pixel_of(0).unwrap();
+    assert!((x - 750.0).abs() < 5.0 && (y - 540.0).abs() < 5.0);
+    assert!(player.write("L270") == [Wish::Say(0, Order::Heading { degrees: 270, turn: Turn::Left })]);
+    assert!(player.send(key(KEY_I)) == [Wish::Say(0, Order::Approach)]);
+    player.send(key(KEY_F));
+    assert!(player.desk.tower.followed.is_none());
+    player.send(key(KEY_V));
+    player.look();
+    assert!(player.desk.world(&[]).is_none() && player.desk.pixel_of(0).is_some());
 }

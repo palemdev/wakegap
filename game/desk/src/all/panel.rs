@@ -55,10 +55,15 @@ impl Desk {
     /// The whole picture. What the mouse hits goes by the last one.
     pub fn draw(&mut self, shift: &Shift, sheet: &Sheet) -> (Vec<Stroke>, Vec<Quad>) {
         let mut scope = Scope::new(self.view(), sheet, self.letters);
-        self.draw_radar(shift, &mut scope);
+        let lights = if self.is_outside { self.draw_sights(shift, &mut scope) } else { Vec::new() };
+        if !self.is_outside {
+            self.draw_radar(shift, &mut scope);
+        }
         self.draw_notes(shift, &mut scope);
         self.draw_panel(shift, scope.canvas());
-        scope.into_parts()
+        let (mut strokes, quads) = scope.into_parts();
+        strokes.extend(lights);
+        (strokes, quads)
     }
 
     fn draw_panel(&mut self, shift: &Shift, canvas: &mut Canvas<'_>) {

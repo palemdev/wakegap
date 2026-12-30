@@ -80,6 +80,7 @@ pub fn paused(results: &Results) -> Page {
         Item::fact("Clear for the ILS", "I"),
         Item::fact("Clear for take-off", "T"),
         Item::fact("Type orders", "Enter, then MWE308 L270 A40 S180 ILS"),
+        Item::fact("Tower or radar", "V"),
         Item::fact("Speed of time", "1 to 4"),
         Item::fact("Pause", "Space"),
         Item::fact("Sound on or off", "M"),

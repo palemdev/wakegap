@@ -13,7 +13,7 @@ use sounds::Ear;
 use std::io::Write;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tb_backend::{Backend, Config, Frame};
-use tb_types::{Camera, Event, Headset, Mirror, Quad, Scene, Stroke};
+use tb_types::{Camera, Draw, Event, Headset, Mesh, Mirror, Quad, Scene, Stroke};
 
 /// SDL's number of the key.
 const KEY_F11: u32 = 68;
@@ -31,6 +31,10 @@ pub struct Options {
     pub shift: Option<usize>,
     /// For its timetable. Without one, the clock chooses.
     pub seed: Option<u64>,
+    /// The computer plays for so many seconds.
+    pub after: u64,
+    /// Out of the tower at first.
+    pub is_outside: bool,
     pub is_fullscreen: bool,
     /// The folder for results and settings, if not the user's own one.
     pub data: Option<String>,
@@ -68,9 +72,13 @@ pub struct Table {
     is_unsaved: bool,
     /// The shift's name.
     name: String,
+    /// The player has played all of it.
+    is_whole: bool,
     ear: Ear,
     /// What the loudspeaker hasn't got yet.
     sounds: Vec<sounds::Sound>,
+    /// Those of `tower::shapes`.
+    meshes: Vec<Option<Mesh>>,
 }
 
 /// Without `options` there is no window.
@@ -80,10 +88,18 @@ pub fn open(options: Option<&Options>, shaders: &str, size: (u32, u32)) -> Resul
     let mut backend = Backend::start(&config, title, shaders).map_err(|error| format!("can't start: {error:?}"))?;
     let letters = canvas::letters();
     let texture = backend.create_texture(letters.width, letters.height, &letters.rgba).map_err(|error| format!("no letters: {error:?}"))?;
+    // All shifts are at this airport.
+    let airport = shift::moorfeld().map_err(|error| format!("the airport: {error}"))?;
+    let mut meshes = Vec::new();
+    for shape in tower::shapes(&airport) {
+        // The backend takes no empty one.
+        let mesh = if shape.indices.is_empty() { None } else { Some(backend.create_mesh(&shape.vertices, &shape.indices)) };
+        meshes.push(mesh.transpose().map_err(|error| format!("no airport: {error:?}"))?);
+    }
     let results = Results::read("", &[]);
     let table = Table {
         menu: Menu::new(texture, Device::Mouse),
-        desk: Desk::new(texture, size),
+        desk: Desk::new(texture, size, &airport),
         sheet: Sheet::new(),
         shift: None,
         page: Some(pages::start(&results)),
@@ -92,8 +108,10 @@ pub fn open(options: Option<&Options>, shaders: &str, size: (u32, u32)) -> Resul
         results,
         is_unsaved: false,
         name: String::new(),
+        is_whole: true,
         ear: Ear::default(),
         sounds: Vec::new(),
+        meshes,
     };
     Ok((backend, table))
 }
@@ -117,12 +135,30 @@ impl Table {
     }
 
     fn begin_with(&mut self, shift: Shift) {
-        self.desk.clear();
+        self.desk.clear(&shift.airport);
         self.shift = Some(shift);
         self.ear = Ear::default();
+        self.is_whole = true;
         self.sounds.clear();
         self.page = None;
         self.rest = 0.0;
+    }
+
+    /// The scripted controller plays for so many seconds, or to the end of the shift.
+    pub fn skip(&mut self, seconds: u64) {
+        let Some(shift) = &mut self.shift else { return };
+        let mut controller = Controller::new();
+        let end = seconds.saturating_mul(SECOND).min(LONGEST_SHIFT);
+        while shift.tick < end && !shift.is_over() {
+            for (id, order) in controller.think(shift) {
+                shift.instruct(id, order);
+            }
+            shift.step();
+            self.desk.watch(shift);
+            // The radar has to see all of it for its trails.
+            self.desk.pass(0.0, shift, &mut Vec::new());
+            self.is_whole = false;
+        }
     }
 
     pub fn obey(&mut self, wishes: &[Wish]) {
@@ -201,7 +237,9 @@ impl Table {
         while self.rest >= flight::STEP && !shift.is_over() {
             self.rest -= flight::STEP;
             shift.step();
+            self.desk.watch(shift);
         }
+        self.desk.set_share(self.rest / flight::STEP);
         let is_over = shift.is_over();
         if self.desk.pace() > 0 {
             let looming: Vec<(Id, Id)> = self.desk.looming().iter().map(|looming| looming.between).collect();
@@ -211,12 +249,17 @@ impl Table {
         if is_over {
             if let Some(shift) = &self.shift {
                 let scripted = scripted(shift);
-                let is_best = self.results.add(&self.name, Outcome::of(shift, &scripted));
+                let is_best = self.is_whole && self.results.add(&self.name, Outcome::of(shift, &scripted));
                 self.is_unsaved = self.is_unsaved || is_best;
                 let page = pages::over(shift, &scripted, is_best);
                 self.show(page);
             }
         }
+    }
+
+    /// What is behind strokes and quads.
+    pub fn world(&self) -> (Camera, Vec<Draw>) {
+        self.shift.as_ref().and_then(|_| self.desk.world(&self.meshes)).unwrap_or_else(|| (Camera::blank(scope::GROUND), Vec::new()))
     }
 
     pub fn picture(&mut self, size: (u32, u32)) -> (Vec<Stroke>, Vec<Quad>) {
@@ -249,8 +292,8 @@ fn scripted(shift: &Shift) -> Shift {
     shift
 }
 
-pub fn scene<'a>(camera: &'a Camera, strokes: &'a [Stroke], quads: &'a [Quad]) -> Scene<'a> {
-    Scene { camera, draws: &[], lines: &[], strokes, quads, mirror: &Mirror::NONE, mirror_draws: &[], sides: &[], side_draws: &[], headset: &Headset::NONE }
+pub fn scene<'a>(camera: &'a Camera, draws: &'a [Draw], strokes: &'a [Stroke], quads: &'a [Quad]) -> Scene<'a> {
+    Scene { camera, draws, lines: &[], strokes, quads, mirror: &Mirror::NONE, mirror_draws: &[], sides: &[], side_draws: &[], headset: &Headset::NONE }
 }
 
 pub fn play(shaders: &str, options: &Options) -> Result<(), String> {
@@ -266,9 +309,10 @@ pub fn play(shaders: &str, options: &Options) -> Result<(), String> {
             return Err(format!("there is no shift {number}, only 0 to {}", SHIFTS.len()));
         }
         table.begin(number, options.seed.unwrap_or_else(any_seed));
+        table.skip(options.after);
     }
+    table.desk.look_outside(options.is_outside);
     let mut is_typing = false;
-    let camera = Camera::blank(scope::GROUND);
     let mut events = Vec::new();
     let (mut last, mut images, mut is_full) = (Instant::now(), 0, false);
     while table.is_open && count.is_none_or(|count| images < count) {
@@ -305,7 +349,8 @@ pub fn play(shaders: &str, options: &Options) -> Result<(), String> {
         }
         last = now;
         let (strokes, quads) = table.picture(size);
-        match backend.draw(&scene(&camera, &strokes, &quads)).map_err(|error| format!("can't draw: {error:?}"))? {
+        let (camera, draws) = table.world();
+        match backend.draw(&scene(&camera, &draws, &strokes, &quads)).map_err(|error| format!("can't draw: {error:?}"))? {
             Frame::Shown => images += 1,
             // Nobody sees the window, and the call may have returned at once.
             Frame::Skipped => std::thread::sleep(Duration::from_millis(10)),
