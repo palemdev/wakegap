@@ -1,7 +1,7 @@
 //! What is said, in words.
 
 use pilot::{Order, Reason, Refusal, Word};
-use shift::{CallSign, Incident, Kind, Said, Voice};
+use shift::{CallSign, Incident, Kind, Looming, Said, Shift, Voice};
 
 /// 4,000 rather than 4000.
 pub fn thousands(number: u32) -> String {
@@ -54,6 +54,17 @@ pub fn trouble(incident: &Incident) -> String {
         Kind::Wake => format!("In the wake: {}{} and {}{}", one.code, one.number, other.code, other.number),
         Kind::Ground => format!("Too low: {}{}", one.code, one.number),
     }
+}
+
+/// What will go wrong. `None` if one of them is gone by now.
+pub fn warning(looming: &Looming, shift: &Shift) -> Option<String> {
+    let (one, other) = (shift.find(looming.between.0)?.call, shift.find(looming.between.1)?.call);
+    let (one, other) = (format!("{}{}", one.code, one.number), format!("{}{}", other.code, other.number));
+    Some(match looming.kind {
+        Kind::Near => format!("Too close in {} s: {one} and {other}", looming.seconds),
+        Kind::Wake => format!("In the wake in {} s: {one} and {other}", looming.seconds),
+        Kind::Ground => format!("Too low in {} s: {one}", looming.seconds),
+    })
 }
 
 fn why(refusal: Refusal) -> &'static str {

@@ -47,6 +47,30 @@ fn run(table: &mut Table, number: usize, seconds: u64, is_guided: bool) {
     }
 }
 
+/// Until two are on final one after the other, while somebody waits to take off.
+fn on_final(table: &mut Table) {
+    table.begin(3, 7);
+    let mut controller = Controller::new();
+    let Some(shift) = &mut table.shift else { return };
+    while !shift.is_over() && (shift.gaps().is_empty() || !shift.craft.iter().any(|craft| craft.is_waiting())) {
+        for (id, order) in controller.think(shift) {
+            shift.instruct(id, order);
+        }
+        shift.step();
+        table.desk.pass(0.0, shift, &mut Vec::new());
+    }
+}
+
+/// Nobody says anything until the first warning.
+fn soon(table: &mut Table) {
+    table.begin(0, 7);
+    let Some(shift) = &mut table.shift else { return };
+    while table.desk.looming().is_empty() && !shift.is_over() {
+        shift.step();
+        table.desk.pass(0.0, shift, &mut Vec::new());
+    }
+}
+
 /// A press on the aircraft that stands lowest in the list, and the pointer moved away from it.
 fn drag(table: &mut Table) {
     let Some(shift) = &table.shift else { return };
@@ -95,11 +119,13 @@ pub fn picture(shaders: &str, path: &str, what: &str) -> Result<(), String> {
             run(&mut table, 0, 480, true);
             drag(&mut table);
         }
+        "final" => on_final(&mut table),
+        "soon" => soon(&mut table),
         // Nobody says anything, so they meet over the airport.
         "close" => run(&mut table, 0, 7200, false),
         "paused" => {
             run(&mut table, 0, 480, true);
-            table.show(pages::paused());
+            table.show(pages::paused(&table.results));
         }
         "over" => {
             run(&mut table, 2, 7200, true);

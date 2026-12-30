@@ -310,3 +310,28 @@ fn a_long_list_still_fits() {
     let strips = player.desk.buttons.iter().filter(|(_, press)| matches!(press, Press::Choose(_))).count();
     assert!(strips == player.shift.craft.len().min(13));
 }
+
+#[test]
+fn a_warning_comes_before_the_mistake_and_names_both() {
+    let mut player = Player::new(SIZE);
+    // Nobody is told anything, so two of them meet over the airport.
+    while player.desk.looming().is_empty() {
+        assert!(player.shift.incidents.is_empty());
+        player.shift.step();
+        player.pass(0.0);
+    }
+    let looming = player.desk.looming()[0];
+    let text = warning(&looming, &player.shift).unwrap();
+    assert!(looming.seconds >= 50 && text.starts_with("Too close in ") && text.contains(" and "));
+    player.look();
+    player.shift.craft.clear();
+    assert!(warning(&looming, &player.shift).is_none());
+}
+
+#[test]
+fn m_is_for_the_sound_but_also_a_letter() {
+    let mut player = Player::new(SIZE);
+    assert!(player.send(key(KEY_M)) == [Wish::Sound]);
+    player.send(key(KEY_ENTER));
+    assert!(player.send(key(KEY_M)).is_empty());
+}

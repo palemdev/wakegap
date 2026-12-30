@@ -1,12 +1,12 @@
 //! What the radar knows, and its picture.
 
-use super::radio::{thousands, trouble};
+use super::radio::{thousands, trouble, warning};
 use super::{Desk, Dial};
-use canvas::{Align, Colour};
+use canvas::{Align, Colour, AMBER, QUIET};
 use flight::WakeCategory;
 use pilot::{feet_of, knots_of, MILE};
 use scope::{Look, Pen, Rings, Runway, Scope, Spot, Target, CHOSEN, DEPARTURE, NOTE, PLAIN, WARNING};
-use shift::{Craft, Id, Shift, LEAST_OUT, SECOND};
+use shift::{Craft, Id, Looming, Shift, LEAST_OUT, SECOND};
 
 /// The antenna turns once in 4 s.
 const TURN: u64 = 4 * SECOND;
@@ -32,11 +32,13 @@ pub struct Radar {
     turn: Option<u64>,
     seen: Vec<Seen>,
     needs_spots: bool,
+    /// What will go wrong soon, as of this turn.
+    pub(super) looming: Vec<Looming>,
 }
 
 impl Radar {
     pub fn new() -> Radar {
-        Radar { turn: None, seen: Vec::new(), needs_spots: true }
+        Radar { turn: None, seen: Vec::new(), needs_spots: true, looming: Vec::new() }
     }
 
     pub fn place_of(&self, id: Id) -> Option<[f64; 2]> {
@@ -58,6 +60,9 @@ impl Radar {
             return;
         }
         self.turn = Some(turn);
+        if is_new_turn {
+            self.looming = shift.looming();
+        }
         self.needs_spots = true;
         let mut seen = Vec::with_capacity(shown.len());
         for craft in shown {
@@ -126,6 +131,21 @@ impl Desk {
         for incident in shift.incidents.iter().filter(|incident| incident.to.is_none()) {
             if let (Some(one), Some(other)) = (self.radar.place_of(incident.between.0), self.radar.place_of(incident.between.1)) {
                 scope.line(one, other, Pen::new(2.0, WARNING));
+            }
+        }
+        for looming in &self.radar.looming {
+            if let (Some(one), Some(other)) = (self.radar.place_of(looming.between.0), self.radar.place_of(looming.between.1)) {
+                scope.line(one, other, Pen::new(1.6, AMBER).dashed(6.0, 5.0));
+            }
+        }
+        // Beside the line, between the two.
+        for gap in shift.gaps() {
+            if let (Some(one), Some(other)) = (self.radar.place_of(gap.ahead), self.radar.place_of(gap.behind)) {
+                let middle = [0.5 * (one[0] + other[0]), 0.5 * (one[1] + other[1])];
+                // Rounded down, or a gap that is too small could look right.
+                let text = format!("{:.1} / {:.0}", (gap.miles * 10.0).floor() / 10.0, gap.needed);
+                let colour = if gap.miles < gap.needed { WARNING } else { QUIET };
+                scope.note(middle, [30.0 * north, 30.0 * east + 5.5], Align::Centre, 11.0, &text, colour);
             }
         }
 
@@ -217,6 +237,11 @@ impl Desk {
         let mut y = height - (22.0 + line) * scale;
         if let Some(hint) = self.hint(shift) {
             write(18.0, y, 13.0, &hint, PLAIN);
+            y -= 26.0 * scale;
+        }
+        let soon: Vec<String> = self.radar.looming.iter().filter_map(|looming| warning(looming, shift)).collect();
+        for text in soon.iter().take(3) {
+            write(18.0, y, 13.0, text, AMBER);
             y -= 26.0 * scale;
         }
         for text in close.iter().take(3) {

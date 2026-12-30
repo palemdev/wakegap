@@ -1,0 +1,20 @@
+[shift]
+name = Rush hour
+text = As many as the runway takes, of every size, both ways.
+minutes = 40           # in which aircraft come
+arrivals = 18          # an hour
+departures = 14
+
+# How many of each kind there are, compared with the others.
+[traffic]
+light = 2
+medium = 7
+heavy = 3
+super = 1
+
+# The wind near the ground, blended between the rows. Higher up it is stronger.
+[wind]
+columns = minute, from, knots
+0, 270, 12
+30, 230, 18
+60, 210, 15

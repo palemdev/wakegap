@@ -1,11 +1,15 @@
 //! The window: events in, pictures out, and the shift's time between them.
 
 use super::pages;
+use super::saves::Saves;
+use super::sound::Sound;
 use canvas::Sheet;
 use controller::Controller;
 use desk::{Desk, Wish};
 use menu::{Answer, Device, Menu, Page};
-use shift::{Shift, SECOND, SHIFTS};
+use results::{Result as Outcome, Results};
+use shift::{Id, Shift, SECOND, SHIFTS};
+use sounds::Ear;
 use std::io::Write;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tb_backend::{Backend, Config, Frame};
@@ -28,6 +32,8 @@ pub struct Options {
     /// For its timetable. Without one, the clock chooses.
     pub seed: Option<u64>,
     pub is_fullscreen: bool,
+    /// The folder for results and settings, if not the user's own one.
+    pub data: Option<String>,
     /// Ends after so many images.
     pub count: Option<u64>,
 }
@@ -57,6 +63,14 @@ pub struct Table {
     /// The part of a step that has passed, in seconds.
     rest: f64,
     pub is_open: bool,
+    pub results: Results,
+    /// They aren't in the file yet.
+    is_unsaved: bool,
+    /// The shift's name.
+    name: String,
+    ear: Ear,
+    /// What the loudspeaker hasn't got yet.
+    sounds: Vec<sounds::Sound>,
 }
 
 /// Without `options` there is no window.
@@ -66,14 +80,20 @@ pub fn open(options: Option<&Options>, shaders: &str, size: (u32, u32)) -> Resul
     let mut backend = Backend::start(&config, title, shaders).map_err(|error| format!("can't start: {error:?}"))?;
     let letters = canvas::letters();
     let texture = backend.create_texture(letters.width, letters.height, &letters.rgba).map_err(|error| format!("no letters: {error:?}"))?;
+    let results = Results::read("", &[]);
     let table = Table {
         menu: Menu::new(texture, Device::Mouse),
         desk: Desk::new(texture, size),
         sheet: Sheet::new(),
         shift: None,
-        page: Some(pages::start()),
+        page: Some(pages::start(&results)),
         rest: 0.0,
         is_open: true,
+        results,
+        is_unsaved: false,
+        name: String::new(),
+        ear: Ear::default(),
+        sounds: Vec::new(),
     };
     Ok((backend, table))
 }
@@ -86,6 +106,7 @@ impl Table {
 
     /// Begins a shift by its number, with a seed for its timetable.
     pub fn begin(&mut self, number: usize, seed: u64) {
+        self.name = pages::names().get(number).cloned().unwrap_or_default();
         match number.checked_sub(1) {
             None => self.begin_with(Shift::first()),
             Some(i) => match Shift::load(i, seed) {
@@ -98,6 +119,8 @@ impl Table {
     fn begin_with(&mut self, shift: Shift) {
         self.desk.clear();
         self.shift = Some(shift);
+        self.ear = Ear::default();
+        self.sounds.clear();
         self.page = None;
         self.rest = 0.0;
     }
@@ -110,9 +133,15 @@ impl Table {
                         shift.instruct(id, order);
                     }
                 }
-                Wish::Menu => self.show(pages::paused()),
+                Wish::Menu => self.show(pages::paused(&self.results)),
+                Wish::Sound => self.switch_sound(),
             }
         }
+    }
+
+    fn switch_sound(&mut self) {
+        self.results.has_sound = !self.results.has_sound;
+        self.is_unsaved = true;
     }
 
     fn handle(&mut self, event: &Event) {
@@ -141,9 +170,14 @@ impl Table {
                 }
                 Answer::Chosen(pages::OTHERS) => {
                     self.shift = None;
-                    self.show(pages::start());
+                    self.show(pages::start(&self.results));
                 }
                 Answer::Chosen(id) if id >= pages::SHIFT => self.begin((id - pages::SHIFT) as usize, any_seed()),
+                Answer::Chosen(pages::SOUND) => {
+                    self.switch_sound();
+                    // The same page, so whatever is chosen on it stays so.
+                    self.page = Some(if self.shift.is_some() { pages::paused(&self.results) } else { pages::start(&self.results) });
+                }
                 Answer::Chosen(pages::QUIT) => self.is_open = false,
                 Answer::Chosen(pages::GO_ON) => self.page = None,
                 Answer::Back if self.page.as_ref().is_some_and(|page| page.back.is_some()) => self.page = None,
@@ -169,10 +203,17 @@ impl Table {
             shift.step();
         }
         let is_over = shift.is_over();
+        if self.desk.pace() > 0 {
+            let looming: Vec<(Id, Id)> = self.desk.looming().iter().map(|looming| looming.between).collect();
+            self.sounds.extend(self.ear.hear(shift, &looming, seconds));
+        }
         self.obey(&wishes);
         if is_over {
             if let Some(shift) = &self.shift {
-                let page = pages::over(shift, &scripted(shift));
+                let scripted = scripted(shift);
+                let is_best = self.results.add(&self.name, Outcome::of(shift, &scripted));
+                self.is_unsaved = self.is_unsaved || is_best;
+                let page = pages::over(shift, &scripted, is_best);
                 self.show(page);
             }
         }
@@ -215,6 +256,11 @@ pub fn scene<'a>(camera: &'a Camera, strokes: &'a [Stroke], quads: &'a [Quad]) -
 pub fn play(shaders: &str, options: &Options) -> Result<(), String> {
     let (mut size, count) = (SIZE, options.count);
     let (mut backend, mut table) = open(Some(options), shaders, size)?;
+    // A test must not touch what the player has reached.
+    let saves = Saves::open(options.data.clone(), options.count.is_none());
+    table.results = saves.read(&pages::names());
+    table.page = Some(pages::start(&table.results));
+    let mut sound = Sound::new();
     if let Some(number) = options.shift {
         if number > SHIFTS.len() {
             return Err(format!("there is no shift {number}, only 0 to {}", SHIFTS.len()));
@@ -249,7 +295,14 @@ pub fn play(shaders: &str, options: &Options) -> Result<(), String> {
             backend.set_typing(is_typing).map_err(|error| format!("no typing: {error:?}"))?;
         }
         let now = Instant::now();
-        table.pass(now.duration_since(last).as_secs_f64());
+        let seconds = now.duration_since(last).as_secs_f64();
+        table.pass(seconds);
+        let heard = std::mem::take(&mut table.sounds);
+        sound.feed(&mut backend, &heard, table.results.has_sound, seconds);
+        if table.is_unsaved {
+            table.is_unsaved = false;
+            saves.write(&table.results);
+        }
         last = now;
         let (strokes, quads) = table.picture(size);
         match backend.draw(&scene(&camera, &strokes, &quads)).map_err(|error| format!("can't draw: {error:?}"))? {
@@ -258,6 +311,7 @@ pub fn play(shaders: &str, options: &Options) -> Result<(), String> {
             Frame::Skipped => std::thread::sleep(Duration::from_millis(10)),
         }
     }
+    saves.finish();
     if count.is_some() {
         let stats = backend.stats().map_err(|error| format!("no numbers: {error:?}"))?;
         let tick = table.shift.as_ref().map_or(0, |shift| shift.tick);

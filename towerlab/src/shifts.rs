@@ -90,6 +90,23 @@ pub fn trace(played: &Shift) -> u64 {
     value
 }
 
+/// The share of the time in percent in which there is a warning, though nothing goes wrong in the end.
+fn warned(played: &Shift) -> f64 {
+    let (mut shift, mut next, mut count) = (played.again(), 0, 0);
+    while shift.tick < played.tick {
+        while next < played.orders.len() && played.orders[next].0 <= shift.tick {
+            let (_, id, order) = played.orders[next];
+            shift.instruct(id, order);
+            next += 1;
+        }
+        shift.step();
+        if shift.tick % (4 * SECOND) == 0 && !shift.looming().is_empty() {
+            count += 1;
+        }
+    }
+    100.0 * count as f64 / (played.tick / (4 * SECOND)).max(1) as f64
+}
+
 fn is_solved(shift: &Shift) -> bool {
     shift.is_over() && shift.incidents.is_empty() && shift.lost == 0
 }
@@ -133,6 +150,13 @@ pub fn run_all() -> Result<bool, String> {
                 println!("      {}", incident(&shift, i));
             }
         }
+    }
+    for number in 0..SHIFTS.len() {
+        let mut most: f64 = 0.0;
+        for seed in 1..=3 {
+            most = most.max(warned(&play(Shift::load(number, seed)?, false)));
+        }
+        report.at_most(&format!("shift {number}, time with a warning for nothing"), most, 15.0, "%");
     }
     for pace in [1, 2, 4, 8] {
         let played = play(Shift::load(SHIFTS.len() - 1, 1)?, false);

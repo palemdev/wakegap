@@ -1,0 +1,17 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "sounds",
+    deps = [
+        "//sim/elementary",
+        "//sim/pilot",
+        "//sim/shift",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "test",
+    crate = ":sounds",
+    proved = False,
+)

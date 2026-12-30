@@ -14,15 +14,16 @@ use canvas::Area;
 use math::{clamp, clamp_finite};
 use pilot::{Order, Told, LEAST_FEET, MILE, MOST_FEET};
 use scope::View;
-use shift::{Id, Shift};
+use shift::{Id, Looming, Shift};
 use tb_types::{Event, Quad, Stroke, Texture};
 
-pub use radio::{phrase, trouble};
+pub use radio::{phrase, trouble, warning};
 
 use radar::Radar;
 
 /// SDL's numbers of keys.
 const KEY_I: u32 = 12;
+const KEY_M: u32 = 16;
 const KEY_T: u32 = 23;
 const KEY_1: u32 = 30;
 const KEY_4: u32 = 33;
@@ -59,6 +60,8 @@ pub enum Wish {
     Say(Id, Order),
     /// The menu, with the time standing still.
     Menu,
+    /// Sound on or off.
+    Sound,
 }
 
 /// A number of an order that a wheel or a button turns.
@@ -167,6 +170,11 @@ impl Desk {
         self.radar.forget_spots();
     }
 
+    /// What will go wrong soon, as of the last sweep of the antenna.
+    pub fn looming(&self) -> &[Looming] {
+        &self.radar.looming
+    }
+
     /// Where an aircraft is in the last picture.
     pub fn pixel_of(&self, id: Id) -> Option<[f64; 2]> {
         self.targets.iter().find(|target| target.0 == id).map(|target| target.1)
@@ -271,6 +279,7 @@ impl Desk {
                 wishes.push(Wish::Menu);
             }
             KEY_SPACE => self.is_paused = !self.is_paused,
+            KEY_M => wishes.push(Wish::Sound),
             KEY_ENTER | KEY_OTHER_ENTER => {
                 self.drag = None;
                 self.line = Some(typing::Line::default());

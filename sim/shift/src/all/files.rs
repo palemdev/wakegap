@@ -155,7 +155,8 @@ const HEAVY: &str = include_str!("content/heavy.aircraft");
 const SUPER: &str = include_str!("content/super.aircraft");
 
 /// The shifts that come with the game, after the first one.
-pub const SHIFTS: [&str; 2] = [include_str!("content/crosswinds.shift"), include_str!("content/both.shift")];
+pub const SHIFTS: [&str; 3] =
+    [include_str!("content/crosswinds.shift"), include_str!("content/both.shift"), include_str!("content/rush.shift")];
 
 pub fn moorfeld() -> Result<Airport, TextError> {
     airport(MOORFELD)

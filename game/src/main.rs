@@ -5,22 +5,25 @@
 //!       --seed N                         the timetable of that shift. Without it, the clock chooses.
 //!       --fullscreen                     cover the screen
 //!       --name TITLE                     the window's title
-//!       --frames N                       end after N images with a line of numbers, for tests
+//!       --data FOLDER                    keep results and settings there, instead of in the user's own folder for data
+//!       --frames N                       end after N images with a line of numbers, for tests. Keeps nothing without --data.
 //!   game SHADERS --picture FILE [WHAT]   one image as a PPM file, without a window. WHAT is `start`, `shift`, `both`,
-//!                                        `typing`, `drag`, `close`, `paused`, `over` or `report`
+//!                                        `typing`, `drag`, `final`, `soon`, `close`, `paused`, `over` or `report`
 
 mod pages;
 mod pictures;
 mod play;
+mod saves;
+mod sound;
 
 use play::Options;
 use std::io::Write;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: game SHADERS [--shift N] [--seed N] [--fullscreen] [--name TITLE] [--frames N], or game SHADERS --picture FILE [WHAT]";
+const USAGE: &str = "usage: game SHADERS [--shift N] [--seed N] [--fullscreen] [--name TITLE] [--data FOLDER] [--frames N], or game SHADERS --picture FILE [WHAT]";
 
 fn read(words: &[&str]) -> Result<Options, String> {
-    let mut options = Options { title: String::from("Wakegap"), shift: None, seed: None, is_fullscreen: false, count: None };
+    let mut options = Options { title: String::from("Wakegap"), shift: None, seed: None, is_fullscreen: false, data: None, count: None };
     let mut rest = words;
     loop {
         rest = match rest {
@@ -39,6 +42,10 @@ fn read(words: &[&str]) -> Result<Options, String> {
             }
             ["--name", title, rest @ ..] => {
                 options.title = String::from(*title);
+                rest
+            }
+            ["--data", folder, rest @ ..] => {
+                options.data = Some(String::from(*folder));
                 rest
             }
             ["--frames", count, rest @ ..] => {

@@ -310,3 +310,42 @@ fn a_landing_behind_a_take_off_is_not_compared_but_going_around_is() {
         assert!(found.into_values().next() == wrong);
     }
 }
+
+#[test]
+fn a_meeting_is_foreseen_and_an_order_averts_it() {
+    // Head on at the same height.
+    let mut shift = shift(&[arrival(1, 90, 12, 5000), arrival(2, 270, 12, 5000)]);
+    let mut warned = 0;
+    for _ in 0..300 {
+        run(&mut shift, 1);
+        if !shift.incidents.is_empty() {
+            break;
+        }
+        let looming = shift.looming();
+        assert!(looming.len() <= 1 && (warned == 0 || looming.len() == 1));
+        warned += looming.len();
+    }
+    // Every second of the last minute, and nothing once it is so.
+    assert!(shift.incidents.len() == 1 && warned >= 54 && warned <= 60 && shift.looming().is_empty());
+
+    let mut shift = self::shift(&[arrival(1, 90, 8, 5000), arrival(2, 270, 8, 5000)]);
+    // 13 miles to go at some 430 kt, so 109 s.
+    run(&mut shift, 60);
+    assert!(shift.looming().len() == 1 && shift.looming()[0].kind == Kind::Near);
+    shift.instruct(0, Order::Altitude { feet: 7000 });
+    run(&mut shift, 10);
+    assert!(shift.looming().is_empty());
+}
+
+#[test]
+fn gaps_on_final_go_from_the_runway_outwards() {
+    let mut shift = shift(&[arrival(1, 60, 18, 3000), Planned { performance: HEAVY, ..arrival(2, 60, 12, 3000) }]);
+    run(&mut shift, 1);
+    assert!(shift.gaps().is_empty() && shift.next_on_final().is_none());
+    shift.instruct(0, Order::Approach);
+    shift.instruct(1, Order::Approach);
+    run(&mut shift, 10);
+    let gaps = shift.gaps();
+    assert!(gaps.len() == 1 && (gaps[0].ahead, gaps[0].behind, gaps[0].needed) == (1, 0, 5.0) && (gaps[0].miles - 6.0).abs() < 0.2);
+    assert!(shift.next_on_final().is_some_and(|miles| miles > 11.0 && miles < 12.0));
+}

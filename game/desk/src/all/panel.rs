@@ -219,8 +219,16 @@ fn state_of(shift: &Shift, craft: &Craft, is_short: bool) -> String {
         Phase::Flare(_) => String::from("Landing"),
         Phase::Holding(_) => {
             let wait = shift.wake_wait(craft);
-            let what = if told.is_released { "Cleared for take-off" } else { "Ready to take off" };
-            if wait > 0 { format!("{what}, wake {}:{:02}", wait / 60, wait % 60) } else { String::from(what) }
+            let what = match (told.is_released, is_short) {
+                (true, true) => "Cleared",
+                (true, false) => "Cleared for take-off",
+                (false, true) => "Ready",
+                (false, false) => "Ready to take off",
+            };
+            let wake = if wait > 0 { format!(", wake {}:{:02}", wait / 60, wait % 60) } else { String::new() };
+            // How far the next one on final is, since it needs the runway too.
+            let next = shift.next_on_final().map_or(String::new(), |miles| format!(", next in {miles:.0} NM"));
+            format!("{what}{wake}{next}")
         }
         Phase::TakeOff(_) => String::from("Taking off"),
         Phase::GlidePath(_) => format!("On the ILS, {} kt", told.knots),

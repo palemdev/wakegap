@@ -4,6 +4,7 @@
 
 mod airport;
 mod files;
+mod foresight;
 mod judging;
 #[cfg(test)]
 mod tests;
@@ -12,6 +13,7 @@ mod wind;
 
 pub use airport::{Airport, CallSign, Gate, HighGround, Planned, Way, EDGE, FIRST};
 pub use files::{aircraft, airport, fleet, moorfeld, plan, Plan, SHIFTS};
+pub use foresight::{Gap, Looming};
 pub use judging::{miles_behind, seconds_behind, Kind};
 pub use timetable::{timetable, Fleet};
 pub use wind::{spoken, Wind};
