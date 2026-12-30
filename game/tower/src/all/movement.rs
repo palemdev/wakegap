@@ -2,12 +2,13 @@
 //! shift has none.
 //!
 //! In the shift, all who wait stand at the same place, and whoever has landed is gone once they are slow. Here the first ones
-//! queue on the taxiway, and the others go to a stand. That is only a picture: nobody can be in their way.
+//! queue on the taxiway, and the others go to a stand. That is only a picture: nobody can be in their way. Where somebody
+//! plays the tower, the shift has all of that itself, and it is drawn as it is.
 
 use super::plan::{self, Way};
 use flight::{Phase, Runway, WakeCategory, STEP};
-use math::{blend, blend_angle, clamp, toward, wrap_turn, Vec3, ZERO};
-use shift::{Craft, Id, Shift};
+use math::{blend, blend_angle, clamp, toward, vec3, wrap_turn, Vec3, ZERO};
+use shift::{Craft, Id, Parked, Shift};
 
 /// In m/s.
 const TAXI: f64 = 11.0;
@@ -90,16 +91,19 @@ pub struct Movement {
     /// The newest one is the last.
     guests: Vec<Guest>,
     queue: Way,
+    /// Those of a shift that has them. `None` before its first step, and if it has none.
+    parked: Option<Vec<Parked>>,
 }
 
 impl Movement {
     pub fn new() -> Movement {
-        Movement { movers: Vec::new(), guests: Vec::new(), queue: plan::queue() }
+        Movement { movers: Vec::new(), guests: Vec::new(), queue: plan::queue(), parked: None }
     }
 
     /// Once after every step of the shift.
     pub fn watch(&mut self, shift: &Shift) {
         let runway = shift.airport.runway;
+        self.parked = if shift.has_tower { Some(shift.parked.clone()) } else { None };
         for guest in self.guests.iter_mut() {
             guest.gone = toward(guest.gone, guest.way.length(), TAXI * STEP);
             guest.was = guest.is;
@@ -108,7 +112,7 @@ impl Movement {
         let mut movers = std::mem::take(&mut self.movers);
         movers.retain(|mover| {
             let is_there = shift.find(mover.id).is_some();
-            if !is_there && mover.is_rolling_out {
+            if !is_there && mover.is_rolling_out && !shift.has_tower {
                 self.come_in(mover, &runway);
             }
             is_there
@@ -116,7 +120,7 @@ impl Movement {
         self.movers = movers;
         let mut waiting = 0;
         for craft in &shift.craft {
-            let wanted = if craft.is_waiting() { APART * waiting as f64 } else { 0.0 };
+            let wanted = if craft.is_waiting() && !shift.has_tower { APART * waiting as f64 } else { 0.0 };
             waiting += if craft.is_waiting() { 1 } else { 0 };
             self.move_on(craft, wanted, &runway);
         }
@@ -192,6 +196,14 @@ impl Movement {
             let pose = guest.was.blend(&guest.is, share);
             shown.push(Shown { id: None, kind: guest.kind, code: guest.code, pose, is_airborne: false });
         }
+        if let Some(parked) = &self.parked {
+            for Parked { stand, call, performance, .. } in parked {
+                let (place, heading) = shift::on_stand(runway, *stand);
+                let pose = Pose { place, heading, ..LEVEL };
+                shown.push(Shown { id: None, kind: performance.wake, code: call.code, pose, is_airborne: false });
+            }
+            return shown;
+        }
         for (stand, kind, code) in ALWAYS {
             let way = Way::new(vec![[plan::stand(stand), plan::LANE], [plan::stand(stand), plan::STAND]]);
             shown.push(Shown { id: None, kind, code, pose: on_way(&way, way.length(), runway), is_airborne: false });
@@ -202,8 +214,8 @@ impl Movement {
 
 /// On the ground of the world, so far along a way of the airport.
 fn on_way(way: &Way, distance: f64, runway: &Runway) -> Pose {
-    let (place, angle) = way.at(distance);
-    let place = runway.threshold + plan::turn_of(runway).rotate(place);
+    let ([x, y], angle) = way.at(distance);
+    let place = runway.threshold + plan::turn_of(runway).rotate(vec3(x, y, 0.0));
     Pose { place, heading: wrap_turn(runway.heading - angle), ..LEVEL }
 }
 

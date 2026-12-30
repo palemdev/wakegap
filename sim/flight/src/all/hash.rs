@@ -54,6 +54,8 @@ impl Fnv {
             Phase::Holding(_) => 5,
             Phase::TakeOff(_) => 6,
             Phase::ClimbOut(_) => 7,
+            Phase::LinedUp(_) => 8,
+            Phase::Taxi(_) => 9,
         });
         if let Some(runway) = phase.runway() {
             self.add_runway(runway);

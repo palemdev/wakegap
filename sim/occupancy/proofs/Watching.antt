@@ -1,0 +1,111 @@
+-- Why `Watched` holds on after each change.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_end, at_front
+from Rattle.occupancy.specs use In, Watched, clash, report, reports_of, without
+from Rattle.occupancy.types use Report, Use
+from native.Bool use eqb
+from native.List use get_elem?, length
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none as None, some as Some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+decide : (b : Bool) → (b ≡ true) ⊎ (b ≡ false)
+decide true = inl refl
+decide false = inr refl
+
+-- ---- What is left was there before, and in the same order
+
+origin : (id : ℕ) (uses : List Use) (i : ℕ) (one : Use) → get_elem? (without id uses) i ≡ Some one
+    → (k : ℕ) × (get_elem? uses k ≡ Some one)
+origin id [] i one is = absurd (grind (is))
+origin id (x ∷ rest) i one is = elim (decide (eqb x.id id)) [
+    | inl gone ↦
+        let old = origin id rest i one (subst (λ b. get_elem? (cond b [] [ x ] ++ without id rest) i ≡ Some one) gone is) in
+        (suc old.0, old.1)
+    | inr stays ↦ first (λ n at. origin id rest n one at) i (subst (λ b. get_elem? (cond b [] [ x ] ++ without id rest) i ≡ Some one) stays is)
+  ]
+  where
+    first : ((n : ℕ) → get_elem? (without id rest) n ≡ Some one → (k : ℕ) × (get_elem? rest k ≡ Some one)) → (n : ℕ)
+        → get_elem? (x ∷ without id rest) n ≡ Some one → (k : ℕ) × (get_elem? (x ∷ rest) k ≡ Some one)
+    first _ zero at = (0, at)
+    first later (suc n) at = let old = later n at in (suc old.0, old.1)
+
+origins : (id : ℕ) (uses : List Use) (i j : ℕ) (one other : Use) → i < j → get_elem? (without id uses) i ≡ Some one
+    → get_elem? (without id uses) j ≡ Some other
+    → (k l : ℕ) × (k < l) × (get_elem? uses k ≡ Some one) × (get_elem? uses l ≡ Some other)
+origins id [] i j one other below is also = absurd (grind (is))
+origins id (x ∷ rest) i j one other below is also = elim (decide (eqb x.id id)) [
+    | inl gone ↦
+        let old = origins id rest i j one other below
+          (subst (λ b. get_elem? (cond b [] [ x ] ++ without id rest) i ≡ Some one) gone is)
+          (subst (λ b. get_elem? (cond b [] [ x ] ++ without id rest) j ≡ Some other) gone also) in
+        (suc old.0, suc old.1, omega (old.2), old.3, old.4)
+    | inr stays ↦
+        pair (λ m n less at later. origins id rest m n one other less at later) i j below (subst (λ b. get_elem? (cond b [] [ x ] ++ without id rest) i ≡ Some one) stays is)
+          (subst (λ b. get_elem? (cond b [] [ x ] ++ without id rest) j ≡ Some other) stays also)
+  ]
+  where
+    pair : ((m n : ℕ) → m < n → get_elem? (without id rest) m ≡ Some one → get_elem? (without id rest) n ≡ Some other
+        → (k l : ℕ) × (k < l) × (get_elem? rest k ≡ Some one) × (get_elem? rest l ≡ Some other))
+        → (m n : ℕ) → m < n → get_elem? (x ∷ without id rest) m ≡ Some one
+        → get_elem? (x ∷ without id rest) n ≡ Some other
+        → (k l : ℕ) × (k < l) × (get_elem? (x ∷ rest) k ≡ Some one) × (get_elem? (x ∷ rest) l ≡ Some other)
+    pair _ m zero less at later = absurd (omega (less))
+    pair _ zero (suc n) less at later = let old = origin id rest n other later in (0, suc old.0, omega, at, old.1)
+    pair further (suc m) (suc n) less at later =
+        let old = further m n (omega (less)) at later in
+        (suc old.0, suc old.1, omega (old.2), old.3, old.4)
+
+pub kept : (id : ℕ) (uses : List Use) (reports : List Report) → Watched uses reports → Watched (without id uses) reports
+kept id uses reports watched = λ i j one other below is also bad.
+    let old = origins id uses i j one other below is also in
+    watched old.0 old.1 one other old.2 old.3 old.4 bad
+
+-- ---- The new one
+
+in_back : (xs ys : List Report) (r : Report) → In r ys → In r (xs ++ ys)
+in_back [] ys r old = old
+in_back (y ∷ xs) ys r old = let more = in_back xs ys r old in (suc more.0, more.1)
+
+reported : (new : Use) (uses : List Use) (i : ℕ) (one : Use) → get_elem? uses i ≡ Some one
+    → clash one.kind new.kind ≡ true → In (report one new) (reports_of new uses)
+reported new [] i one is bad = absurd (grind (is))
+reported new (x ∷ rest) zero one is bad =
+    let same : x ≡ one = cc only (is) in
+    let true_here : clash x.kind new.kind ≡ true = ap (λ u. clash u.kind new.kind) same ∙ bad in
+    (0, subst (λ b. get_elem? (cond b [ report x new ] [] ++ reports_of new rest) 0 ≡ Some (report one new)) (sym true_here)
+      (ap (λ u. Some (report u new)) same))
+reported new (x ∷ rest) (suc i) one is bad =
+    let old = reported new rest i one is bad in
+    in_back (cond (clash x.kind new.kind) [ report x new ] []) (reports_of new rest) (report one new) old
+
+in_front : (xs ys : List Report) (r : Report) → In r xs → In r (xs ++ ys)
+in_front xs ys r (n, at) = (n, at_front xs ys n (at_bound xs n at) ∙ at)
+
+-- An element after a push was there before, or is the pushed one.
+pushed : (uses : List Use) (new one : Use) (n : ℕ) → get_elem? (uses ++ [ new ]) n ≡ Some one
+    → ((n < length uses) × (get_elem? uses n ≡ Some one)) ⊎ ((n ≡ length uses) × (one ≡ new))
+pushed [] new one zero is = inr (refl, grind)
+pushed [] new one (suc n) is = absurd (grind)
+pushed (x ∷ uses) new one zero is = inl (grind, is)
+pushed (x ∷ uses) new one (suc n) is = grind (pushed uses new one n is)
+
+pub added : (new : Use) (uses : List Use) (reports : List Report) → Watched uses reports
+    → Watched (uses ++ [ new ]) (reports ++ reports_of new uses)
+added new uses reports watched = λ i j one other below is also bad.
+    elim (pushed uses new other j also) [
+      | inl old ↦ elim (pushed uses new one i is) [
+          | inl older ↦ in_front reports (reports_of new uses) (report one other) (watched i j one other below older.1 old.1 bad)
+          | inr last ↦ absurd (omega (last.0, old.0, below))
+        ]
+      | inr last ↦ elim (pushed uses new one i is) [
+          | inl older ↦
+              in_back reports (reports_of new uses) (report one other)
+                (subst (λ u. In (report one u) (reports_of new uses)) (sym last.1)
+                  (reported new uses i one older.1 (sym (ap (λ u. clash one.kind u.kind) last.1) ∙ bad)))
+          | inr same ↦ absurd (omega (same.0, last.0, below))
+        ]
+    ]

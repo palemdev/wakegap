@@ -109,7 +109,12 @@ fn any_numbers_leave_a_look_that_can_be_drawn() {
 /// Nobody jumps, neither in the queue nor on the way from the runway to a stand, in a whole shift.
 #[test]
 fn everybody_moves_smoothly_through_a_whole_shift() {
-    let mut shift = Shift::load(1, 7).unwrap();
+    for number in [1, 3] {
+        move_smoothly(Shift::load(number, 7).unwrap());
+    }
+}
+
+fn move_smoothly(mut shift: Shift) {
     let mut tower = Tower::new(&shift.airport);
     let mut controller = controller::Controller::new();
     let mut landed = 0;
@@ -129,7 +134,7 @@ fn everybody_moves_smoothly_through_a_whole_shift() {
             assert!(is.pose.place.z >= shift.airport.runway.threshold.z - 0.01);
         }
         // Two on the ground are never within each other.
-        if shift.tick % (5 * SECOND) == 0 {
+        if shift.tick % (5 * SECOND) == 0 && !shift.has_tower {
             let still: Vec<Shown> = tower.shown(1.0).into_iter().filter(|shown| shown.id.is_none()).collect();
             assert!(still.len() == 5 + landed.min(8));
         }

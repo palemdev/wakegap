@@ -155,7 +155,7 @@ fn the_panel_gives_the_same_orders() {
     let at = player.button(Press::Turn(0, Dial::Heading, 1));
     assert!(player.click(at, true) == [Wish::Say(0, Order::Speed { knots: 230 })]);
     // From the north by west, so it flew 165.
-    let at = player.button(Press::Clear(0));
+    let at = player.button(Press::Say(0, Order::Approach));
     assert!(player.click(at, true) == [heading(170), Wish::Say(0, Order::Approach)]);
     assert!(player.send(Event::Key { scancode: KEY_I, down: true }) == [Wish::Say(0, Order::Approach)]);
     player.shift.instruct(0, Order::Approach);
@@ -296,7 +296,7 @@ fn a_departure_is_cleared_with_a_key_or_the_panel() {
     player.click(at, true);
     player.look();
     assert!(player.send(key(KEY_I)).is_empty());
-    let at = player.button(Press::Release(id));
+    let at = player.button(Press::Say(id, Order::TakeOff));
     assert!(player.click(at, true) == [Wish::Say(id, Order::TakeOff)]);
     assert!(player.send(key(KEY_T)) == [Wish::Say(id, Order::TakeOff)]);
     player.shift.instruct(id, Order::TakeOff);
@@ -373,4 +373,36 @@ fn from_the_tower_the_mouse_looks_around_and_orders_go_on() {
     player.send(key(KEY_V));
     player.look();
     assert!(player.desk.world(&[]).is_none() && player.desk.pixel_of(0).is_some());
+}
+
+#[test]
+fn the_player_runs_the_tower_and_the_ground() {
+    let mut player = player(SIZE, Shift::load(3, 1).unwrap());
+    let is_out = |craft: &shift::Craft| craft.gate.is_some();
+    while !player.shift.craft.iter().any(is_out) {
+        player.shift.step();
+    }
+    let id = player.shift.craft.iter().find(|craft| is_out(craft)).unwrap().id;
+    player.look();
+    // Nobody else waits, so N finds it.
+    player.send(key(KEY_N));
+    assert!(player.desk.chosen == Some(id) && player.desk.pixel_of(id).is_none());
+    player.look();
+    let at = player.button(Press::Say(id, Order::Taxi));
+    assert!(player.click(at, true) == [Wish::Say(id, Order::Taxi)]);
+    assert!(player.send(key(KEY_T)).is_empty() && player.send(key(KEY_L)).is_empty() && player.send(key(KEY_H)).is_empty());
+    player.shift.instruct(id, Order::Taxi);
+    assert!(player.send(key(KEY_G)).is_empty());
+    while !player.shift.find(id).unwrap().is_waiting() {
+        player.shift.step();
+    }
+    assert!(player.send(key(KEY_U)) == [Wish::Say(id, Order::LineUp)]);
+    player.shift.instruct(id, Order::LineUp);
+    for _ in 0..60 * SECOND {
+        player.shift.step();
+    }
+    player.look();
+    assert!(player.shift.runway_uses().len() == 1 && ground::runway(&player.shift).ends_with(" lines up"));
+    let at = player.button(Press::Say(id, Order::TakeOff));
+    assert!(player.click(at, true) == [Wish::Say(id, Order::TakeOff)]);
 }

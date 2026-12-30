@@ -79,6 +79,10 @@ pub fn paused(results: &Results) -> Page {
         Item::fact("Height", "Wheel over an aircraft"),
         Item::fact("Clear for the ILS", "I"),
         Item::fact("Clear for take-off", "T"),
+        Item::fact("Clear to land, go around", "L and A"),
+        Item::fact("Line up and wait", "U"),
+        Item::fact("Taxi, hold", "G and H"),
+        Item::fact("Next one that waits for you", "N"),
         Item::fact("Type orders", "Enter, then MWE308 L270 A40 S180 ILS"),
         Item::fact("Tower or radar", "V"),
         Item::fact("Speed of time", "1 to 4"),
@@ -128,6 +132,7 @@ pub fn over(shift: &Shift, scripted: &Shift, is_best: bool) -> Page {
         ("Too close", count(shift, Kind::Near)),
         ("In a wake", count(shift, Kind::Wake)),
         ("Too low", count(shift, Kind::Ground)),
+        ("Runway given twice", count(shift, Kind::Runway)),
         ("Gone around", shift.gone_around as usize),
         ("Left the wrong way", shift.lost as usize),
     ];

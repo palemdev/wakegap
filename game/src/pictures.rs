@@ -110,6 +110,32 @@ fn outside(table: &mut Table, seconds: u64, is_wanted: fn(&Craft) -> bool, notch
     }
 }
 
+/// In the shift with the tower, as soon after so many seconds as somebody waits for this order, who is then chosen.
+fn duty(table: &mut Table, seconds: u64, order: Order, is_outside: bool) {
+    run(table, 4, seconds, true);
+    let mut controller = Controller::new();
+    let Some(shift) = &mut table.shift else { return };
+    let mut waits = 0;
+    while !shift.is_over() && waits < SECOND / 2 {
+        for (id, order) in controller.think(shift) {
+            shift.instruct(id, order);
+        }
+        shift.step();
+        table.desk.watch(shift);
+        table.desk.pass(0.0, shift, &mut Vec::new());
+        waits += shift.craft.iter().any(|craft| craft.waits_for() == Some(order)) as u64;
+    }
+    let chosen = shift.craft.iter().find(|craft| craft.waits_for() == Some(order)).map(|craft| craft.id);
+    table.desk.look_outside(is_outside);
+    if is_outside {
+        // Along the apron, or towards the beginning of the runway.
+        look_at(table, if order == Order::Taxi { [3000, 100] } else { [-700, 0] }, 0.0);
+    }
+    if let Some(id) = chosen {
+        table.desk.choose(id);
+    }
+}
+
 /// Drags the view by so many pixels, and turns the wheel.
 fn look_at(table: &mut Table, by: [i32; 2], notches: f32) {
     let Some(shift) = &table.shift else { return };
@@ -187,6 +213,9 @@ pub fn picture(shaders: &str, path: &str, what: &str) -> Result<(), String> {
             outside(&mut table, 900, |_| false, 0.0);
             look_at(&mut table, [950, -60], 0.0);
         }
+        "ground" => duty(&mut table, 1200, Order::Taxi, true),
+        "queue" => duty(&mut table, 1300, Order::TakeOff, true),
+        "land" => duty(&mut table, 900, Order::Land, false),
         "report" => {
             run(&mut table, 2, 7200, false);
             table.pass(0.0);

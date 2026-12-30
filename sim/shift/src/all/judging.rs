@@ -33,6 +33,8 @@ pub enum Kind {
     Wake,
     /// Below the least height above high ground. Both are the same aircraft.
     Ground,
+    /// Both were allowed to use the runway at once.
+    Runway,
 }
 
 /// In whole metres and feet, as the judge wants it.

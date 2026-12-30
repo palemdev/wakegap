@@ -24,6 +24,8 @@ pub struct Plan {
     /// How many of each category there are compared with the others: light, medium, heavy and super.
     pub shares: [f64; 4],
     pub winds: Vec<Wind>,
+    /// Whoever plays it is the tower too.
+    pub has_tower: bool,
 }
 
 /// A number from `least` to `most`. A wrong one is refused and becomes `least`.
@@ -128,6 +130,7 @@ pub fn plan(text: &str) -> Result<Plan, TextError> {
             departures: ranged(reader, "shift", "departures", 0.0, 60.0),
             shares: [0.0; 4],
             winds: Vec::new(),
+            has_tower: reader.choice_or("shift", "tower", &["nobody", "player"], 0) == 1,
         };
         for (i, name) in ["light", "medium", "heavy", "super"].iter().enumerate() {
             plan.shares[i] = ranged(reader, "traffic", name, 0.0, 1_000.0);
@@ -155,8 +158,12 @@ const HEAVY: &str = include_str!("content/heavy.aircraft");
 const SUPER: &str = include_str!("content/super.aircraft");
 
 /// The shifts that come with the game, after the first one.
-pub const SHIFTS: [&str; 3] =
-    [include_str!("content/crosswinds.shift"), include_str!("content/both.shift"), include_str!("content/rush.shift")];
+pub const SHIFTS: [&str; 4] = [
+    include_str!("content/crosswinds.shift"),
+    include_str!("content/both.shift"),
+    include_str!("content/rush.shift"),
+    include_str!("content/tower.shift"),
+];
 
 pub fn moorfeld() -> Result<Airport, TextError> {
     airport(MOORFELD)

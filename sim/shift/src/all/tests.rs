@@ -205,7 +205,7 @@ fn pair_on_final(ahead: flight::Performance, behind: flight::Performance, metres
         let mut aircraft = Aircraft::new(vec3(0.0, y, 1000.0 - 0.05 * y), 0.0, 80.0);
         aircraft.phase = Phase::GlidePath(runway);
         let targets = Targets { heading: 0.0, turn: Turn::Shortest, altitude: 1000.0, speed: 80.0, approach: Some(runway) };
-        Craft { id, call: call(id), flight: Flight { aircraft, performance, targets }, pilot: Pilot::new(0), gate: None, came: 0, least: 0.0 }
+        Craft { id, call: call(id), flight: Flight { aircraft, performance, targets }, pilot: Pilot::new(0), taxi: None, gate: None, came: 0, least: 0.0 }
     };
     // The one ahead has the higher number, since that mustn't matter.
     let (one, other) = (craft(8, ahead, -10_000.0), craft(3, behind, -10_000.0 - metres));
@@ -265,7 +265,7 @@ fn a_shift_can_be_replayed_and_any_orders_are_fine() {
         let mut shift = Shift::load(number, 3).unwrap();
         for _ in 0..1200 {
             for _ in 0..next(3) {
-                let order = match next(8) {
+                let order = match next(13) {
                     0 => Order::Heading { degrees: next(1 << 32) as u32, turn: Turn::Left },
                     1 => Order::Heading { degrees: next(400) as u32, turn: Turn::Right },
                     2 => Order::Altitude { feet: next(1 << 32) as u32 },
@@ -273,12 +273,18 @@ fn a_shift_can_be_replayed_and_any_orders_are_fine() {
                     4 => Order::Speed { knots: next(400) as u32 },
                     5 => Order::Speed { knots: u32::MAX },
                     6 => Order::Approach,
-                    _ => Order::TakeOff,
+                    7 => Order::TakeOff,
+                    8 => Order::LineUp,
+                    9 => Order::Land,
+                    10 => Order::GoAround,
+                    11 => Order::Hold,
+                    _ => Order::Taxi,
                 };
                 shift.instruct(next(12) as Id, order);
             }
             for _ in 0..next(60) {
                 shift.step();
+                check_ground(&shift);
             }
         }
         let again = shift.replay();
@@ -302,7 +308,7 @@ fn a_landing_behind_a_take_off_is_not_compared_but_going_around_is() {
         let mut aircraft = Aircraft::new(vec3(0.0, y, z), 0.0, 80.0);
         aircraft.phase = phase;
         let targets = Targets { heading: 0.0, turn: Turn::Shortest, altitude: 1000.0, speed: 80.0, approach: None };
-        Craft { id, call: call(id), flight: Flight { aircraft, performance: HEAVY, targets }, pilot: Pilot::new(0), gate: None, came: 0, least: 0.0 }
+        Craft { id, call: call(id), flight: Flight { aircraft, performance: HEAVY, targets }, pilot: Pilot::new(0), taxi: None, gate: None, came: 0, least: 0.0 }
     };
     let away = craft(0, 2_500.0, 250.0, Phase::ClimbOut(runway));
     for (y, phase, wrong) in [(-3_000.0, Phase::GlidePath(runway), None), (-3_000.0, Phase::Free, Some(Kind::Near)), (-4_500.0, Phase::Free, Some(Kind::Wake))] {
@@ -348,4 +354,128 @@ fn gaps_on_final_go_from_the_runway_outwards() {
     let gaps = shift.gaps();
     assert!(gaps.len() == 1 && (gaps[0].ahead, gaps[0].behind, gaps[0].needed) == (1, 0, 5.0) && (gaps[0].miles - 6.0).abs() < 0.2);
     assert!(shift.next_on_final().is_some_and(|miles| miles > 11.0 && miles < 12.0));
+}
+
+/// Whatever is ordered: nobody touches anybody on the ground, and two who may use the runway at once are reported.
+fn check_ground(shift: &Shift) {
+    let on_ground: Vec<Vec3> = shift.craft.iter().filter(|craft| craft.is_on_ground()).map(|craft| craft.flight.aircraft.position).collect();
+    let runway = shift.airport.runway;
+    let still = shift.parked.iter().map(|parked| on_stand(&runway, parked.stand).0);
+    let all: Vec<Vec3> = on_ground.into_iter().chain(still).collect();
+    for i in 0..all.len() * shift.has_tower as usize {
+        for j in 0..i {
+            assert!((all[i] - all[j]).length() > 55.0);
+        }
+    }
+    let uses = shift.runway_uses();
+    for (i, one) in uses.iter().enumerate() {
+        for other in &uses[..i] {
+            let between = (one.id.min(other.id), one.id.max(other.id));
+            let is_reported = shift.incidents.iter().any(|incident| {
+                incident.kind == Kind::Runway && incident.between == between && incident.to.is_none()
+            });
+            assert!(is_reported == occupancy::clashes(one.kind, other.kind));
+        }
+    }
+    // Nobody is on the runway without being in the list.
+    let is_listed = |craft: &Craft| uses.iter().any(|used| used.id == craft.id);
+    assert!(!shift.has_tower || shift.craft.iter().all(|craft| !craft.is_on_runway() || is_listed(craft)));
+}
+
+fn with_tower(timetable: &[Planned]) -> Shift {
+    shift(timetable).with_tower()
+}
+
+#[test]
+fn with_a_tower_an_arrival_lands_vacates_and_taxies_to_a_stand() {
+    let mut shift = with_tower(&[arrival(1, 60, 20, 3000)]);
+    run(&mut shift, 1);
+    shift.instruct(0, Order::Approach);
+    run(&mut shift, 200);
+    assert!(shift.craft[0].waits_for() == Some(Order::Land) || shift.craft[0].flight.aircraft.phase != Phase::Free);
+    shift.instruct(0, Order::Land);
+    while shift.landed == 0 {
+        shift.step();
+        assert!(shift.tick < 1_000 * SECOND);
+    }
+    run(&mut shift, 60);
+    assert!(shift.craft[0].waits_for() == Some(Order::Taxi) && shift.runway_uses().is_empty() && shift.done.is_empty());
+    shift.instruct(0, Order::Taxi);
+    run(&mut shift, 300);
+    assert!(shift.is_over() && shift.parked.len() == 1 && shift.done.len() == 1 && shift.done[0].is_arrival);
+    assert!(shift.incidents.is_empty() && shift.gone_around == 0);
+}
+
+#[test]
+fn with_a_tower_nobody_lands_without_being_cleared() {
+    let mut shift = with_tower(&[arrival(1, 60, 20, 3000)]);
+    run(&mut shift, 1);
+    shift.instruct(0, Order::Approach);
+    run(&mut shift, 700);
+    assert!(shift.gone_around == 1 && shift.landed == 0);
+}
+
+#[test]
+fn a_departure_goes_from_its_stand_into_the_air() {
+    let mut shift = with_tower(&[departure(1, MEDIUM, 5), departure(2, HEAVY, 5)]);
+    assert!(shift.parked.len() == 2);
+    shift.step();
+    assert!(shift.parked.is_empty() && shift.craft.iter().all(|craft| craft.waits_for() == Some(Order::Taxi)));
+    run(&mut shift, 300);
+    shift.instruct(0, Order::Taxi);
+    shift.instruct(1, Order::Taxi);
+    run(&mut shift, 400);
+    assert!(shift.craft[0].is_waiting() && !shift.craft[1].is_waiting());
+    shift.instruct(0, Order::LineUp);
+    run(&mut shift, 60);
+    // The second one has moved up.
+    assert!(shift.craft[0].waits_for() == Some(Order::TakeOff) && shift.craft[1].is_waiting());
+    shift.instruct(0, Order::TakeOff);
+    run(&mut shift, 60);
+    assert!(!shift.craft[0].is_on_ground() && shift.incidents.is_empty());
+    // It waited for some 300 s at its stand and 60 on the runway, and what taxiing takes doesn't count.
+    assert!(shift.done.len() == 1 && shift.done[0].delay > 320 && shift.done[0].delay < 520);
+}
+
+#[test]
+fn two_on_the_runway_at_once_are_one_incident_and_behind_somebody_is_none() {
+    for (second, count) in [(Order::TakeOff, 1), (Order::LineUp, 0)] {
+        let mut shift = with_tower(&[departure(1, MEDIUM, 5), departure(2, MEDIUM, 5)]);
+        shift.step();
+        shift.instruct(0, Order::Taxi);
+        shift.instruct(1, Order::Taxi);
+        run(&mut shift, 600);
+        shift.instruct(0, Order::LineUp);
+        run(&mut shift, 40);
+        shift.instruct(0, Order::TakeOff);
+        run(&mut shift, 10);
+        shift.instruct(1, second);
+        run(&mut shift, 8);
+        assert!(shift.incidents.len() == count && shift.incidents.iter().all(|incident| incident.kind == Kind::Runway));
+        assert!(shift.is_too_close(0) == (count > 0));
+        run(&mut shift, 60);
+        // It ends once the first one is in the air.
+        assert!(shift.incidents.iter().all(|incident| incident.to.is_some()));
+    }
+}
+
+#[test]
+fn a_departure_takes_an_aircraft_that_has_landed() {
+    let mut timetable = vec![arrival(9, 60, 12, 3000)];
+    for i in 0..6 {
+        timetable.push(departure(20 + i, MEDIUM, 5));
+    }
+    timetable.push(Planned { second: 900, performance: HEAVY, ..departure(30, MEDIUM, 5) });
+    let mut shift = with_tower(&timetable);
+    run(&mut shift, 1);
+    shift.instruct(0, Order::Approach);
+    run(&mut shift, 100);
+    shift.instruct(0, Order::Land);
+    run(&mut shift, 330);
+    shift.instruct(0, Order::Taxi);
+    run(&mut shift, 300);
+    assert!(shift.parked.len() == 1 && shift.find(7).is_none());
+    run(&mut shift, 300);
+    // The one that landed was medium, and the timetable's heavy one goes with it.
+    assert!(shift.parked.is_empty() && shift.find(7).is_some_and(|craft| craft.flight.performance == MEDIUM && craft.call.number == 30));
 }

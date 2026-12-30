@@ -2,7 +2,7 @@
 
 use super::{Desk, Wish, KEY_BACKSPACE, KEY_ENTER, KEY_ESCAPE, KEY_OTHER_ENTER};
 use canvas::Align;
-use pilot::{Called, Mistake, Order};
+use pilot::{Called, Mistake};
 use scope::{Scope, CHOSEN, NOTE, WARNING};
 use shift::Shift;
 
@@ -70,13 +70,7 @@ impl Desk {
         self.chosen = Some(id);
         self.flush(wishes);
         for &order in &typed.orders {
-            match order {
-                Order::Heading { .. } => self.learnt.heading = true,
-                Order::Altitude { .. } => self.learnt.height = true,
-                Order::Approach => self.learnt.approach = true,
-                Order::TakeOff => self.learnt.take_off = true,
-                Order::Speed { .. } => {}
-            }
+            self.learn(order);
             wishes.push(Wish::Say(id, order));
         }
         self.line = None;
@@ -89,12 +83,13 @@ impl Desk {
     }
 
     /// At the bottom left. Gives the height that it takes, in units of the design.
-    pub(super) fn draw_line(&self, scope: &mut Scope<'_>) -> f64 {
+    pub(super) fn draw_line(&self, scope: &mut Scope<'_>, has_tower: bool) -> f64 {
         let Some(line) = &self.line else { return 0.0 };
         let view = *scope.view();
         let (scale, height) = (view.scale(), view.size()[1]);
         let below = match &line.mistake {
             Some(mistake) => (mistake.as_str(), WARNING),
+            None if has_tower => ("L270, R270, H270, A40 for 4,000 ft, S180, ILS, LAND, AROUND, LINEUP, GO, TAXI, HOLD. Enter sends it.", NOTE),
             None => ("L270 or R270 or H270, A40 for 4,000 ft, S180, ILS, GO for take-off. Enter sends it.", NOTE),
         };
         let canvas = scope.canvas();

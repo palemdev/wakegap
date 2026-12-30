@@ -54,8 +54,9 @@ impl Radar {
     pub fn sweep(&mut self, shift: &Shift) {
         let turn = shift.tick / TURN;
         let is_new_turn = self.turn != Some(turn);
-        // Whoever waits beside the runway doesn't show.
-        let shown: Vec<&Craft> = shift.craft.iter().filter(|craft| !craft.is_waiting()).collect();
+        // Whoever is beside the runway or stands on it doesn't show.
+        let is_hidden = |craft: &Craft| matches!(craft.flight.aircraft.phase, Phase::Holding(_) | Phase::Taxi(_) | Phase::LinedUp(_));
+        let shown: Vec<&Craft> = shift.craft.iter().filter(|craft| !is_hidden(craft)).collect();
         if !is_new_turn && shown.iter().all(|craft| self.place_of(craft.id).is_some()) {
             return;
         }
@@ -221,7 +222,7 @@ impl Desk {
 
     /// The name of the place at the top, and at the bottom what to do next or what is wrong.
     pub(super) fn draw_notes(&self, shift: &Shift, scope: &mut Scope<'_>) {
-        let line = self.draw_line(scope);
+        let line = self.draw_line(scope, shift.has_tower);
         let view = *scope.view();
         let (scale, height) = (view.scale(), view.size()[1]);
         let mut write = |x: f64, y: f64, capital: f64, text: &str, colour: Colour| self.draw_words(scope, [x, y], capital, text, colour);
@@ -251,6 +252,9 @@ impl Desk {
 
     /// What to do next. It goes away once it was done.
     fn hint(&self, shift: &Shift) -> Option<String> {
+        if let Some(hint) = self.tower_hint(shift) {
+            return Some(hint);
+        }
         let has_waiting = shift.craft.iter().any(|craft| craft.is_waiting() && !craft.told().is_released);
         if self.is_outside {
             let is_followed = self.tower.followed.is_some();

@@ -45,7 +45,7 @@ impl Shift {
             }
             let airborne: Vec<&Craft> = future.iter().filter(|craft| !craft.is_on_ground()).collect();
             for (between, kind) in judging::judge(&airborne, |place| self.airport.lowest(place)) {
-                let is_open = self.incidents.iter().any(|incident| incident.to.is_none() && incident.between == between);
+                let is_open = self.incidents.iter().any(|incident| incident.to.is_none() && incident.between == between && incident.kind != Kind::Runway);
                 if !is_open {
                     found.entry(between).or_insert(Looming { kind, between, seconds: part * EACH });
                 }

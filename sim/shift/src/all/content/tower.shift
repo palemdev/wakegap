@@ -1,0 +1,20 @@
+[shift]
+name = Tower and ground
+text = You clear everybody to land and to take off too, and send them to the runway and to their stands.
+minutes = 35           # in which aircraft come
+arrivals = 13          # an hour
+departures = 13
+tower = player
+
+# How many of each kind there are, compared with the others.
+[traffic]
+light = 2
+medium = 7
+heavy = 3
+super = 0
+
+# The wind near the ground, blended between the rows. Higher up it is stronger.
+[wind]
+columns = minute, from, knots
+0, 230, 8
+40, 250, 12

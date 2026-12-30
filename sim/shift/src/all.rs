@@ -6,6 +6,7 @@ mod airport;
 mod files;
 mod foresight;
 mod judging;
+mod surface;
 #[cfg(test)]
 mod tests;
 mod timetable;
@@ -15,11 +16,14 @@ pub use airport::{Airport, CallSign, Gate, HighGround, Planned, Way, EDGE, FIRST
 pub use files::{aircraft, airport, fleet, moorfeld, plan, Plan, SHIFTS};
 pub use foresight::{Gap, Looming};
 pub use judging::{miles_behind, seconds_behind, Kind};
+pub use surface::{on_stand, Parked};
 pub use timetable::{timetable, Fleet};
 pub use wind::{spoken, Wind};
 
 use flight::{Aircraft, Flight, Phase, Runway, Targets, Traffic, Turn, WakeCategory};
+use ground::Taxi;
 use math::{vec3, wrap_half, wrap_turn, Vec3};
+use occupancy::{Report, Use};
 use pilot::{feet_of, is_about_to_land, Called, Field, Order, Pilot, Told, Word, DEGREE, FOOT, KNOT, MILE};
 use std::f64::consts::PI;
 
@@ -55,6 +59,8 @@ pub struct Craft {
     pub call: CallSign,
     pub flight: Flight,
     pub pilot: Pilot,
+    /// While it is on a stand or a taxiway, in a shift in which somebody plays the tower.
+    pub taxi: Option<Taxi>,
     /// The gate that a departure has to leave by, as a place in the airport's list.
     pub gate: Option<usize>,
     /// The tick at which it came or was ready.
@@ -75,10 +81,6 @@ impl Craft {
     /// It waits beside the runway for its take-off.
     pub fn is_waiting(&self) -> bool {
         matches!(self.flight.aircraft.phase, Phase::Holding(_))
-    }
-
-    fn is_on_runway(&self) -> bool {
-        matches!(self.flight.aircraft.phase, Phase::Ground(_) | Phase::TakeOff(_))
     }
 }
 
@@ -150,6 +152,16 @@ pub struct Shift {
     /// Every order with its tick. With these and the timetable, `replay` gives the same shift.
     pub orders: Vec<(u64, Id, Order)>,
     winds: Vec<Wind>,
+    /// Somebody plays the tower: aircraft taxi, and nobody lands without a clearance.
+    pub has_tower: bool,
+    pub parked: Vec<Parked>,
+    /// The runway's state, which only `occupancy` changes.
+    uses: Vec<Use>,
+    reports: Vec<Report>,
+    /// How many of these became incidents.
+    told_reports: usize,
+    /// The departures that are due and have no aircraft yet, with their ticks.
+    late: Vec<(usize, u64)>,
     timetable: Vec<Planned>,
     /// How many of these have come.
     come: usize,
@@ -170,7 +182,8 @@ impl Shift {
         let airport = moorfeld().map_err(|error| format!("moorfeld.airport, {error}"))?;
         let fleet = fleet().map_err(|error| format!("an aircraft's file, {error}"))?;
         let timetable = timetable(&plan, &airport, &fleet, seed);
-        Ok(Shift::new(airport, &timetable, &plan.winds))
+        let shift = Shift::new(airport, &timetable, &plan.winds);
+        Ok(if plan.has_tower { shift.with_tower() } else { shift })
     }
 
     /// The timetable and the winds have to be in the order of their times, or some come later than they say.
@@ -189,15 +202,29 @@ impl Shift {
             done: Vec::new(),
             orders: Vec::new(),
             winds: winds.to_vec(),
+            has_tower: false,
+            parked: Vec::new(),
+            uses: Vec::new(),
+            reports: Vec::new(),
+            told_reports: 0,
+            late: Vec::new(),
             timetable: timetable.to_vec(),
             come: 0,
             last_roll: None,
         }
     }
 
+    /// The same one, but somebody plays the tower. Only before its first step.
+    pub fn with_tower(mut self) -> Shift {
+        self.has_tower = true;
+        self.prepare();
+        self
+    }
+
     /// The same shift from its beginning.
     pub fn again(&self) -> Shift {
-        Shift::new(self.airport.clone(), &self.timetable, &self.winds)
+        let shift = Shift::new(self.airport.clone(), &self.timetable, &self.winds);
+        if self.has_tower { shift.with_tower() } else { shift }
     }
 
     /// Plays this shift again up to the present tick, with the same orders.
@@ -259,7 +286,7 @@ impl Shift {
 
     /// Whether all have come and gone.
     pub fn is_over(&self) -> bool {
-        self.come == self.timetable.len() && self.craft.is_empty()
+        self.come == self.timetable.len() && self.craft.is_empty() && self.late.is_empty()
     }
 
     pub fn find(&self, id: Id) -> Option<&Craft> {
@@ -294,14 +321,16 @@ impl Shift {
         let runway = self.airport.runway;
         let mut words = Vec::new();
         for i in 0..self.craft.len() {
-            let is_free = !self.craft.iter().any(Craft::is_on_runway);
+            let is_free = !self.craft.iter().enumerate().any(|(j, craft)| j != i && craft.is_on_runway());
             let is_landing = |craft: &Craft| is_about_to_land(&craft.flight.aircraft.phase, craft.flight.aircraft.position);
-            let field = Field { runway, is_free, may_enter: is_free && !self.craft.iter().any(is_landing) };
+            let is_clear = !self.craft.iter().any(is_landing);
+            let may_line_up = is_clear && self.has_room_to_line_up(i);
+            let field = Field { runway, is_free, may_enter: is_free && is_clear, may_line_up, has_tower: self.has_tower };
             let wind = self.wind_at(self.craft[i].flight.aircraft.position.z);
             let craft = &mut self.craft[i];
-            let was_waiting = craft.is_waiting();
+            let was_rolling = matches!(craft.flight.aircraft.phase, Phase::TakeOff(_));
             craft.pilot.act(self.tick, &mut craft.flight, &field, &mut words);
-            let is_entering = was_waiting && !craft.is_waiting();
+            let is_entering = !was_rolling && matches!(craft.flight.aircraft.phase, Phase::TakeOff(_));
             let Flight { aircraft, performance, targets } = &mut craft.flight;
             flight::step(aircraft, performance, targets, wind);
             let feet = feet_of(aircraft.position.z);
@@ -315,11 +344,22 @@ impl Shift {
                 self.begin_roll(i);
             }
         }
+        if self.has_tower {
+            self.taxi();
+            self.watch_runway();
+        }
         self.leave();
         self.tick = self.tick.saturating_add(1);
         if self.tick % SECOND == 0 {
             self.judge();
         }
+    }
+
+    /// A pilot speaks.
+    fn say(&mut self, i: usize, word: Word) {
+        let craft = &self.craft[i];
+        let feet = feet_of(craft.flight.aircraft.position.z);
+        self.said.push(Said { tick: self.tick, call: craft.call, voice: Voice::Pilot(word), feet });
     }
 
     fn begin_roll(&mut self, i: usize) {
@@ -334,7 +374,7 @@ impl Shift {
                 to: Some(self.tick),
             });
         }
-        let delay = self.tick.saturating_sub(craft.came) / SECOND;
+        let delay = (self.tick.saturating_sub(craft.came) / SECOND).saturating_sub(craft.least as u64);
         self.done.push(Done { call: craft.call, is_arrival: false, delay });
         self.last_roll = Some(LastRoll { tick: self.tick, id: craft.id, call: craft.call, wake: craft.flight.performance.wake });
     }
@@ -342,6 +382,11 @@ impl Shift {
     fn enter(&mut self) {
         while self.come < self.timetable.len() && self.timetable[self.come].second * SECOND <= self.tick {
             let Planned { call, performance, way, .. } = self.timetable[self.come];
+            if self.has_tower && matches!(way, Way::Out { .. }) {
+                self.late.push((self.come, self.tick));
+                self.come += 1;
+                continue;
+            }
             let id = self.come as Id;
             let runway = self.airport.runway;
             let (aircraft, targets, gate, least, word) = match way {
@@ -366,9 +411,41 @@ impl Shift {
             let feet = feet_of(aircraft.position.z);
             let delay = LEAST_DELAY + DELAY_STEP * (call.number % DELAYS) as u64;
             let flight = Flight { aircraft, performance, targets };
-            self.craft.push(Craft { id, call, flight, pilot: Pilot::new(delay), gate, came: self.tick, least });
+            self.craft.push(Craft { id, call, flight, pilot: Pilot::new(delay), taxi: None, gate, came: self.tick, least });
             self.said.push(Said { tick: self.tick, call, voice: Voice::Pilot(word), feet });
             self.come += 1;
+        }
+        self.enter_from_stands();
+    }
+
+    /// The departures that are due, as soon as there is an aircraft for each.
+    fn enter_from_stands(&mut self) {
+        for (line, due) in std::mem::take(&mut self.late) {
+            let Way::Out { gate } = self.timetable[line].way else { continue };
+            let Some(parked) = self.take_parked(line, due) else {
+                self.late.push((line, due));
+                continue;
+            };
+            let runway = self.airport.runway;
+            let (aircraft, taxi) = surface::at_stand(runway, parked.stand);
+            // The airline is that of the aircraft, and the number that of the timetable.
+            let call = CallSign { number: self.timetable[line].call.number, ..parked.call };
+            let performance = parked.performance;
+            let (altitude, speed) = (OUT_FEET * FOOT, (OUT_KNOTS * KNOT).min(performance.greatest_speed));
+            let targets = Targets { heading: runway.heading, turn: Turn::Shortest, altitude, speed, approach: None };
+            let delay = LEAST_DELAY + DELAY_STEP * (call.number % DELAYS) as u64;
+            let least = taxi.least_seconds();
+            self.craft.push(Craft {
+                id: line as Id,
+                call,
+                flight: Flight { aircraft, performance, targets },
+                pilot: Pilot::new(delay),
+                taxi: Some(taxi),
+                gate: Some(gate),
+                came: self.tick,
+                least,
+            });
+            self.say(self.craft.len() - 1, Word::ReadyAtStand { stand: parked.stand as u32 + 1 });
         }
     }
 
@@ -379,7 +456,7 @@ impl Shift {
             let aircraft = &craft.flight.aircraft;
             let from = aircraft.position - self.airport.runway.threshold;
             let far = (from.x * from.x + from.y * from.y).sqrt();
-            let is_landed = matches!(aircraft.phase, Phase::Ground(_)) && aircraft.airspeed <= TAXI;
+            let is_landed = !self.has_tower && matches!(aircraft.phase, Phase::Ground(_)) && aircraft.airspeed <= TAXI;
             let edge = if craft.gate.is_some() { EDGE * MILE } else { BORDER };
             if is_landed {
                 self.landed += 1;
@@ -410,7 +487,7 @@ impl Shift {
     fn judge(&mut self) {
         let airborne: Vec<&Craft> = self.craft.iter().filter(|craft| !craft.is_on_ground()).collect();
         let mut now = judging::judge(&airborne, |place| self.airport.lowest(place));
-        for incident in self.incidents.iter_mut().filter(|incident| incident.to.is_none()) {
+        for incident in self.incidents.iter_mut().filter(|incident| incident.to.is_none() && incident.kind != Kind::Runway) {
             match now.remove(&incident.between) {
                 // Who gets nearer still was in the wake before, and that is one incident.
                 Some(Kind::Near) => incident.kind = Kind::Near,

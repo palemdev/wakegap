@@ -1,8 +1,9 @@
 //! The panel at the right: the time, the score, the aircraft, the orders for the chosen one, and the radio.
 
+use super::ground::{buttons, runway, taxi_state, why_not_yet};
 use super::radio::{phrase, thousands};
 use super::{scale_of, value_of, Desk, Dial, Dialled, Press};
-use canvas::{faded, wrapped, Align, Area, Canvas, Colour, Grid, Sheet, INK, QUIET};
+use canvas::{faded, wrapped, Align, Area, Canvas, Colour, Grid, Sheet, AMBER, INK, QUIET};
 use flight::{Phase, WakeCategory};
 use pilot::MILE;
 use scope::{Scope, CHOSEN, DEPARTURE, PLAIN, WARNING};
@@ -105,7 +106,12 @@ impl Desk {
             more = format!("{more}{}Left the airspace {}", if more.is_empty() { "" } else { "   " }, shift.lost);
         }
         panel.text(EDGE, 108.0, Align::Left, 12.0, &more, WARNING);
-        panel.text(EDGE, STRIPS - 10.0, Align::Left, 10.0, &format!("Runway {}", shift.airport.runway_name), QUIET);
+        let is_used = shift.has_tower && !shift.runway_uses().is_empty();
+        let mut runway_line = format!("Runway {}", shift.airport.runway_name);
+        if shift.has_tower {
+            runway_line = format!("{runway_line}: {}", runway(shift));
+        }
+        panel.text(EDGE, STRIPS - 10.0, Align::Left, 10.0, &runway_line, if is_used { INK } else { QUIET });
         let (degrees, knots) = spoken(shift.ground_wind);
         let wind = if knots == 0 { String::from("No wind") } else { format!("Wind from {:03}, {knots} kt", ((degrees + 5) / 10 * 10).max(10)) };
         panel.text(EDGE + INNER, STRIPS - 10.0, Align::Right, 10.0, &wind, QUIET);
@@ -129,15 +135,17 @@ impl Desk {
             let aircraft = &craft.flight.aircraft;
             let from = aircraft.position - shift.airport.runway.threshold;
             let miles = if craft.is_on_ground() { String::new() } else { format!("{:.0} NM", from.x.hypot(from.y) / MILE) };
+            // Amber if it waits for the player.
+            let state_colour = if shift.has_tower && craft.waits_for().is_some() { AMBER } else { INK };
             if is_low {
-                panel.text(EDGE + 160.0, y + 17.0, Align::Left, 9.0, &state_of(shift, craft, true), INK);
+                panel.text(EDGE + 160.0, y + 17.0, Align::Left, 9.0, &state_of(shift, craft, true), state_colour);
             } else {
                 let gate = craft.gate.and_then(|gate| shift.airport.gates.get(gate));
                 if let Some(gate) = gate {
                     panel.text(EDGE + 170.0, y + 18.0, Align::Left, 10.0, &format!("Out by {}", gate.name), DEPARTURE);
                 }
                 panel.text(EDGE + INNER - 10.0, y + 18.0, Align::Right, 10.0, &miles, QUIET);
-                panel.text(EDGE + 12.0, y + 35.0, Align::Left, 10.0, &state_of(shift, craft, false), INK);
+                panel.text(EDGE + 12.0, y + 35.0, Align::Left, 10.0, &state_of(shift, craft, false), state_colour);
             }
             panel.buttons.push((place, Press::Choose(craft.id)));
         }
@@ -151,6 +159,10 @@ impl Desk {
         panel.text(EDGE, ORDERS + 12.0, Align::Left, 10.0, &format!("Orders for {}{}", craft.call.code, craft.call.number), QUIET);
         let told = craft.told();
         for (i, (dial, name)) in [(Dial::Heading, "Heading"), (Dial::Height, "Height"), (Dial::Speed, "Speed")].iter().enumerate() {
+            // An arrival that has landed flies no more.
+            if craft.is_on_ground() && craft.gate.is_none() {
+                break;
+            }
             let y = ORDERS + 24.0 + 40.0 * i as f64;
             let waiting = match self.dialled {
                 Some(Dialled { id, dial: turned, value, .. }) if id == craft.id && turned == *dial => Some(value),
@@ -168,20 +180,23 @@ impl Desk {
             panel.button([EDGE + 224.0, y, 74.0, 34.0], less, Press::Turn(craft.id, *dial, -1), false);
             panel.button([EDGE + 304.0, y, 74.0, 34.0], more, Press::Turn(craft.id, *dial, 1), false);
         }
-        let place = [EDGE, ORDERS + 148.0, INNER, 38.0];
-        if craft.is_waiting() {
-            if told.is_released {
-                panel.text(EDGE, ORDERS + 172.0, Align::Left, 12.0, "Cleared for take-off", PLAIN);
+        let buttons = buttons(shift, craft);
+        let wide = (INNER + 6.0) / buttons.len().max(1) as f64;
+        for (i, (text, press)) in buttons.iter().enumerate() {
+            panel.button([EDGE + wide * i as f64, ORDERS + 148.0, wide - 6.0, 38.0], text, *press, false);
+        }
+        if buttons.is_empty() {
+            let text = if told.is_released && craft.is_waiting() {
+                String::from("Cleared for take-off")
+            } else if told.is_cleared && !craft.is_on_ground() {
+                format!("Cleared for the ILS {}", shift.airport.runway_name)
             } else {
-                panel.button(place, "Clear for take-off  (T)", Press::Release(craft.id), false);
-            }
-        } else if craft.is_on_ground() {
-        } else if told.is_cleared {
-            let text = format!("Cleared for the ILS {}", shift.airport.runway_name);
+                String::new()
+            };
             panel.text(EDGE, ORDERS + 172.0, Align::Left, 12.0, &text, PLAIN);
-        } else {
-            let text = format!("Clear for the ILS {}  (I)", shift.airport.runway_name);
-            panel.button(place, &text, Press::Clear(craft.id), false);
+        }
+        if let Some(why) = why_not_yet(shift, craft) {
+            panel.text(EDGE, ORDERS + 204.0, Align::Left, 10.0, &format!("Not yet: {why}"), AMBER);
         }
     }
 }
@@ -225,6 +240,7 @@ fn state_of(shift: &Shift, craft: &Craft, is_short: bool) -> String {
         Phase::Holding(_) => {
             let wait = shift.wake_wait(craft);
             let what = match (told.is_released, is_short) {
+                _ if !told.is_released && told.may_line_up => "Lining up",
                 (true, true) => "Cleared",
                 (true, false) => "Cleared for take-off",
                 (false, true) => "Ready",
@@ -236,6 +252,12 @@ fn state_of(shift: &Shift, craft: &Craft, is_short: bool) -> String {
             format!("{what}{wake}{next}")
         }
         Phase::TakeOff(_) => String::from("Taking off"),
+        Phase::LinedUp(_) => String::from("On the runway, ready to take off"),
+        Phase::Taxi(_) => taxi_state(craft, is_short),
+        Phase::GlidePath(_) if shift.has_tower => {
+            let what = if told.may_land { "cleared to land" } else { "not cleared to land" };
+            if is_short { format!("ILS, {what}") } else { format!("On the ILS, {} kt, {what}", told.knots) }
+        }
         Phase::GlidePath(_) => format!("On the ILS, {} kt", told.knots),
         Phase::Localiser(_) if is_short => format!("Localiser, {} ft, {} kt", thousands(told.feet), told.knots),
         Phase::Localiser(_) => format!("On the localiser, {} ft, {} kt", thousands(told.feet), told.knots),

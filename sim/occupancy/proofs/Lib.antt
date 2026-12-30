@@ -1,0 +1,31 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.occupancy.crate.needs use grant-returns-clause-watched-goal, release-returns-clause-watched-goal
+from Rattle.occupancy.crate.proofs.Watching use added, kept
+from Rattle.occupancy.specs use Watched, reports_of, without
+from std.List use [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Path use subst, sym, ◌≡◌
+
+pub mod Watching
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+
+pub release-returns-clause-watched {𝓁} : release-returns-clause-watched-goal {𝓁}
+release-returns-clause-watched known = λ reports watched.
+    let uses = known.args.uses in
+    let is : uses.new ≡ without known.args.id uses.old = grind (append-nil) in
+    subst (λ now. Watched now reports) (sym is) (kept known.args.id uses.old reports watched)
+
+pub grant-returns-clause-watched {𝓁} : grant-returns-clause-watched-goal {𝓁}
+grant-returns-clause-watched known = λ watched.
+    let uses = known.args.uses in
+    let reports = known.args.reports in
+    let new = known.args.new in
+    let left = without new.id uses.old in
+    let uses_are : uses.new ≡ left ++ [ new ] = grind (append-nil) in
+    let reports_are : reports.new ≡ reports.old ++ reports_of new left = grind (append-nil) in
+    subst (λ now. Watched now reports.new) (sym uses_are)
+      (subst (Watched (left ++ [ new ])) (sym reports_are)
+        (added new left reports.old (kept new.id uses.old reports.old watched)))

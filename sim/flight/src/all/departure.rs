@@ -36,8 +36,8 @@ impl Aircraft {
     }
 }
 
-/// Lines up, and then rolls until it lifts off.
-pub fn roll(aircraft: &mut Aircraft, performance: &Performance, runway: &Runway, wind: Vec3) {
+/// Goes out to the middle of the runway and turns along it. False once it is there.
+fn is_lining_up(aircraft: &mut Aircraft, runway: &Runway) -> bool {
     let (east, north) = sin_cos(runway.heading);
     let from = aircraft.position - runway.threshold;
     let offset = from.x * north - from.y * east;
@@ -52,8 +52,21 @@ pub fn roll(aircraft: &mut Aircraft, performance: &Performance, runway: &Runway,
             aircraft.heading = wrap_turn(aircraft.heading + clamp(swing, -SWING * STEP, SWING * STEP));
         }
         aircraft.airspeed = 0.0;
+        return true;
+    }
+    false
+}
+
+pub fn line_up(aircraft: &mut Aircraft, runway: &Runway) {
+    is_lining_up(aircraft, runway);
+}
+
+/// Lines up, and then rolls until it lifts off.
+pub fn roll(aircraft: &mut Aircraft, performance: &Performance, runway: &Runway, wind: Vec3) {
+    if is_lining_up(aircraft, runway) {
         return;
     }
+    let (east, north) = sin_cos(runway.heading);
     let faster = aircraft.airspeed + performance.rolling * STEP;
     let along = 0.5 * (aircraft.airspeed + faster) * STEP;
     aircraft.position = clamped(aircraft.position + vec3(along * east, along * north, 0.0));

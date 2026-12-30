@@ -4,6 +4,7 @@
 //! It never changes the shift. What the player does comes out as a `Wish`, and the program passes it on. The radar shows
 //! where aircraft were when its antenna last swept them, which is up to 4 s ago.
 
+mod ground;
 mod panel;
 mod radar;
 mod radio;
@@ -25,10 +26,16 @@ pub use radio::{phrase, trouble, warning};
 use radar::Radar;
 
 /// SDL's numbers of keys.
+const KEY_A: u32 = 4;
 const KEY_F: u32 = 9;
+const KEY_G: u32 = 10;
+const KEY_H: u32 = 11;
 const KEY_I: u32 = 12;
+const KEY_L: u32 = 15;
 const KEY_M: u32 = 16;
+const KEY_N: u32 = 17;
 const KEY_T: u32 = 23;
+const KEY_U: u32 = 24;
 const KEY_V: u32 = 25;
 const KEY_1: u32 = 30;
 const KEY_4: u32 = 33;
@@ -100,8 +107,7 @@ struct Drag {
 enum Press {
     Choose(Id),
     Turn(Id, Dial, i32),
-    Clear(Id),
-    Release(Id),
+    Say(Id, Order),
     Pause,
     Pace(u32),
 }
@@ -113,6 +119,8 @@ struct Learnt {
     height: bool,
     approach: bool,
     take_off: bool,
+    landing: bool,
+    taxi: bool,
     looking: bool,
 }
 
@@ -283,8 +291,7 @@ impl Desk {
             match found {
                 Some(Press::Choose(id)) => self.chosen = Some(id),
                 Some(Press::Turn(id, dial, steps)) => self.turn(id, dial, steps, shift, wishes),
-                Some(Press::Clear(id)) => self.clear_approach(id, shift, wishes),
-                Some(Press::Release(id)) => self.clear_take_off(id, shift, wishes),
+                Some(Press::Say(id, order)) => self.give(id, order, shift, wishes),
                 Some(Press::Pause) => self.is_paused = !self.is_paused,
                 Some(Press::Pace(pace)) => {
                     self.pace = pace;
@@ -321,17 +328,22 @@ impl Desk {
                 self.pace = 1 << (scancode - KEY_1);
                 self.is_paused = false;
             }
-            KEY_I => {
+            KEY_N => self.choose_next(shift),
+            _ => {
+                let order = match scancode {
+                    KEY_I => Order::Approach,
+                    KEY_L => Order::Land,
+                    KEY_A => Order::GoAround,
+                    KEY_U => Order::LineUp,
+                    KEY_T => Order::TakeOff,
+                    KEY_G => Order::Taxi,
+                    KEY_H => Order::Hold,
+                    _ => return,
+                };
                 if let Some(id) = self.chosen {
-                    self.clear_approach(id, shift, wishes);
+                    self.give(id, order, shift, wishes);
                 }
             }
-            KEY_T => {
-                if let Some(id) = self.chosen {
-                    self.clear_take_off(id, shift, wishes);
-                }
-            }
-            _ => {}
         }
     }
 
@@ -373,19 +385,16 @@ impl Desk {
         self.dialled = Some(Dialled { id, dial, value: turned(before, dial, steps), wait: REST });
     }
 
-    fn clear_approach(&mut self, id: Id, shift: &Shift, wishes: &mut Vec<Wish>) {
-        if shift.find(id).is_some_and(|craft| !craft.told().is_cleared && !craft.is_on_ground()) {
-            self.flush(wishes);
-            self.learnt.approach = true;
-            wishes.push(Wish::Say(id, Order::Approach));
-        }
-    }
-
-    fn clear_take_off(&mut self, id: Id, shift: &Shift, wishes: &mut Vec<Wish>) {
-        if shift.find(id).is_some_and(|craft| craft.is_waiting() && !craft.told().is_released) {
-            self.flush(wishes);
-            self.learnt.take_off = true;
-            wishes.push(Wish::Say(id, Order::TakeOff));
+    /// The player has done this once, so no hint is needed for it.
+    fn learn(&mut self, order: Order) {
+        match order {
+            Order::Heading { .. } => self.learnt.heading = true,
+            Order::Altitude { .. } => self.learnt.height = true,
+            Order::Approach => self.learnt.approach = true,
+            Order::TakeOff => self.learnt.take_off = true,
+            Order::Land => self.learnt.landing = true,
+            Order::Taxi => self.learnt.taxi = true,
+            Order::Speed { .. } | Order::GoAround | Order::LineUp | Order::Hold => {}
         }
     }
 

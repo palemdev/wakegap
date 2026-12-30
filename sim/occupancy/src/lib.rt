@@ -1,0 +1,85 @@
+//! The runway's state: who may use it now, and who was let onto it together with somebody else.
+//!
+//! `specs/Lib.antt` says which two uses clash, and what `Watched` means: any two in the list that clash are in the reports.
+//! Every function here is proved to keep it so, for any input. Thus nobody is ever cleared beside another one without a
+//! report. Every function is `#[total]`, so it ends and never panics, and none has a `requires`.
+//!
+//! Stock Rust compiles the same code without its contracts, which `sim/separation/stock.py` takes out.
+
+#![targets("x86_64-linux")]
+
+#[cfg(test)]
+mod tests;
+
+/// What somebody may do with the runway, or does.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Kind {
+    /// Cleared to land, and still in the air.
+    Landing,
+    /// It has touched down, and hasn't left the runway yet.
+    RollingOut,
+    /// Told to line up and wait, whether it has got there or not.
+    LinedUp,
+    /// Cleared for take-off, up to when it is in the air.
+    TakingOff,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Use {
+    pub id: u32,
+    pub kind: Kind,
+}
+
+/// Two that were allowed what clashes. `other` came last.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Report {
+    pub one: u32,
+    pub other: u32,
+}
+
+/// Whether two may not have the runway at the same time. One may only line up behind another that lands or takes off
+/// ahead of it.
+#[total]
+pub fn clashes(one: Kind, other: Kind) -> bool
+    ensures { result ≡ specs.clash one other }
+{
+    match (one, other) {
+        (Kind::LinedUp, Kind::RollingOut) => false,
+        (Kind::LinedUp, Kind::TakingOff) => false,
+        (Kind::RollingOut, Kind::LinedUp) => false,
+        (Kind::TakingOff, Kind::LinedUp) => false,
+        _ => true,
+    }
+}
+
+/// Lets somebody use the runway, in place of what the same one was allowed before, and reports everybody with whom that
+/// clashes.
+#[total]
+pub fn grant(uses: &mut Vec<Use>, reports: &mut Vec<Report>, new: Use)
+    ensures uses { uses.new ≡ specs.without new.id uses.old ++ [ new ] }
+    ensures reports { reports.new ≡ reports.old ++ specs.reports_of new (specs.without new.id uses.old) }
+    ensures watched { specs.Watched uses.old reports.old → specs.Watched uses.new reports.new }
+{
+    release(uses, new.id);
+    for &before in uses.iter() {
+        if clashes(before.kind, new.kind) {
+            reports.push(Report { one: before.id, other: new.id });
+        }
+    }
+    uses.push(new);
+}
+
+/// Somebody no longer uses the runway, or may no longer.
+#[total]
+pub fn release(uses: &mut Vec<Use>, id: u32)
+    ensures uses { uses.new ≡ specs.without id uses.old }
+    ensures watched { (reports : _) → specs.Watched uses.old reports → specs.Watched uses.new reports }
+{
+    let mut kept = Vec::new();
+    for &before in uses.iter() {
+        if before.id != id {
+            kept.push(before);
+        }
+    }
+    *uses = kept;
+}

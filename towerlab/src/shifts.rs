@@ -2,11 +2,13 @@
 
 use crate::report::Report;
 use controller::Controller;
-use shift::{Kind, Shift, Voice, SECOND, SHIFTS};
+use shift::{Id, Kind, Shift, Voice, SECOND, SHIFTS};
+use std::collections::BTreeMap;
 use std::time::Instant;
 
 /// Two hours, after which something is wrong.
 const LONGEST: u64 = 7200 * SECOND;
+const DAY: u64 = 24 * 3600 * SECOND;
 /// Each shift that comes with the game is played with so many seeds.
 pub const SEEDS: u64 = 20;
 
@@ -58,6 +60,7 @@ fn incident(shift: &Shift, i: usize) -> String {
         Kind::Near => "TOO CLOSE",
         Kind::Wake => "IN THE WAKE",
         Kind::Ground => "TOO LOW",
+        Kind::Runway => "ON THE RUNWAY TOGETHER",
     };
     format!("{what} at {} s: {}{} and {}{}", incident.from / SECOND, one.code, one.number, other.code, other.number)
 }
@@ -125,6 +128,32 @@ fn sum_up(shift: &Shift) {
     );
 }
 
+/// A whole day of traffic with taxiing, and the longest time in seconds that anybody who may taxi stood still.
+fn day() -> Result<(Shift, u64), String> {
+    let mut plan = shift::plan(SHIFTS[SHIFTS.len() - 1]).map_err(|error| error.to_string())?;
+    plan.minutes = DAY as f64 / (60 * SECOND) as f64;
+    let airport = shift::moorfeld().map_err(|error| error.to_string())?;
+    let fleet = shift::fleet().map_err(|error| error.to_string())?;
+    let timetable = shift::timetable(&plan, &airport, &fleet, 1);
+    let mut shift = Shift::new(airport, &timetable, &plan.winds).with_tower();
+    let mut controller = Controller::new();
+    let mut still: BTreeMap<Id, u64> = BTreeMap::new();
+    let mut longest = 0;
+    while !shift.is_over() && shift.tick < DAY + LONGEST {
+        for (id, order) in controller.think(&shift) {
+            shift.instruct(id, order);
+        }
+        shift.step();
+        for craft in &shift.craft {
+            let is_still = craft.taxi.as_ref().is_some_and(|taxi| taxi.speed == 0.0) && craft.pilot.may_taxi();
+            let ticks = still.entry(craft.id).or_insert(0);
+            *ticks = if is_still { *ticks + 1 } else { 0 };
+            longest = longest.max(*ticks);
+        }
+    }
+    Ok((shift, longest / SECOND))
+}
+
 /// The first shift, with all that is said, or one of the others with a seed.
 pub fn run(which: Option<(usize, u64)>) -> Result<bool, String> {
     let shift = match which {
@@ -158,6 +187,10 @@ pub fn run_all() -> Result<bool, String> {
         }
         report.at_most(&format!("shift {number}, time with a warning for nothing"), most, 15.0, "%");
     }
+    let (shift, longest) = day()?;
+    let value = format!("{} landed, {} departed, {} wrong", shift.landed, shift.departed, shift.incidents.len() as u32 + shift.lost);
+    report.holds(&format!("a day with taxiing, {} aircraft", shift.planned()), is_solved(&shift), &value, "0 wrong");
+    report.at_most("the longest that one who may taxi stands still", longest as f64, 600.0, "s");
     for pace in [1, 2, 4, 8] {
         let played = play(Shift::load(SHIFTS.len() - 1, 1)?, false);
         // Not only the end, when nobody is left, but all that was said and done with its ticks, and the sky on the way.

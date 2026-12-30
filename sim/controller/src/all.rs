@@ -8,6 +8,10 @@
 //! **Departures** go one at a time, when the wake is gone, the one before is far enough away, and the next arrival leaves
 //! enough time. In the air they turn to their gates and climb.
 //!
+//! **On the ground**, where it plays the tower too: everybody taxies as soon as they want to, but only a few departures at a
+//! time. The runway goes to one after the other, and an arrival gets its clearance late enough to leave room for a
+//! departure before it.
+//!
 //! Distances here are in miles, `ahead` of the threshold and to the `right` of the final looking at the runway.
 
 mod times;
@@ -41,6 +45,10 @@ const LOSES: f64 = 300.0;
 const DOWN: f64 = 10.0;
 /// Others on the same side that are further away than this in miles don't matter for the height.
 const FAR: f64 = 9.0;
+/// So many departures are between their stands and the runway at most.
+const MOST_OUT: usize = 3;
+/// Whoever is nearer than this is cleared to land, if the runway is free.
+const CLEARS_FROM: f64 = 3.2;
 /// All that a departure climbs to.
 const TOP: u32 = 12_000;
 
@@ -95,6 +103,9 @@ impl Controller {
             }
         }
         self.release(shift, &mut orders);
+        if shift.has_tower {
+            self.play_tower(shift, &mut orders);
+        }
         for craft in shift.craft.iter().filter(|craft| craft.gate.is_some() && craft.flight.aircraft.phase == Phase::Free) {
             send_out(shift, craft, &mut orders);
         }
@@ -137,6 +148,9 @@ impl Controller {
     fn spare(&self, shift: &Shift, craft: &Craft, seconds: f64, before: Option<Id>, is_wide: bool) -> f64 {
         let Some(ahead) = before.and_then(|id| shift.find(id)) else { return f64::MAX };
         let mut gap = needed_gap(shift, craft, miles_behind(ahead, craft));
+        if shift.has_tower {
+            gap = gap.max(times::ROLL_OUT_TO_EXIT + times::LAST_LOOK);
+        }
         if is_wide {
             gap = gap.max(needed_for_take_off(shift));
         }
@@ -145,7 +159,8 @@ impl Controller {
 
     /// The lowest one of a stack turns in if there is room behind the one that did so last.
     fn turn_one_in(&mut self, shift: &Shift) {
-        let is_wide = shift.craft.iter().any(Craft::is_waiting);
+        // Whoever is on the way to the runway will need it by then.
+        let is_wide = shift.craft.iter().any(|craft| craft.is_waiting() || (craft.gate.is_some() && craft.taxi.is_some()));
         let mut next: Option<(usize, f64)> = None;
         for side in [1.0, -1.0] {
             let Some(i) = self.plans.iter().position(|plan| plan.is_waiting() && plan.side == side) else { continue };
@@ -291,8 +306,8 @@ impl Controller {
 
     /// Lets the next departure go, if there is time for it.
     fn release(&self, shift: &Shift, orders: &mut Vec<(Id, Order)>) {
-        let is_going = |craft: &Craft| craft.gate.is_some() && craft.is_on_ground() && (craft.told().is_released || !craft.is_waiting());
-        if shift.craft.iter().any(is_going) {
+        let is_going = |craft: &Craft| craft.gate.is_some() && craft.is_on_ground() && craft.taxi.is_none() && (craft.told().is_released || !craft.is_waiting());
+        if shift.craft.iter().any(is_going) || (shift.has_tower && self.is_runway_taken(shift)) {
             return;
         }
         let Some(craft) = shift.craft.iter().find(|craft| craft.is_waiting()) else { return };
@@ -309,13 +324,49 @@ impl Controller {
         }
         for &id in &self.sequence {
             if let Some(next) = shift.find(id) {
-                if self.seconds_left(shift, next) < vacated + needed_for_take_off(shift) - times::ROLL_OUT {
+                if self.seconds_left(shift, next) < vacated + needed_for_take_off(shift) - if shift.has_tower { times::ROLL_OUT_TO_EXIT } else { times::ROLL_OUT } {
                     return;
                 }
             }
         }
         orders.push((craft.id, Order::Altitude { feet: TOP }));
         orders.push((craft.id, Order::TakeOff));
+    }
+}
+
+impl Controller {
+    /// Somebody is on the runway, or was told to use it, also if the pilot hasn't answered yet.
+    fn is_runway_taken(&self, shift: &Shift) -> bool {
+        !shift.runway_uses().is_empty()
+            || shift.craft.iter().any(|craft| {
+                let told = craft.told();
+                told.may_land && !craft.is_on_ground() || (told.is_released && craft.is_on_ground())
+            })
+    }
+
+    /// Taxiing, and clearances to land.
+    fn play_tower(&self, shift: &Shift, orders: &mut Vec<(Id, Order)>) {
+        let is_out = |craft: &Craft| craft.gate.is_some() && craft.is_on_ground();
+        let mut out = shift.craft.iter().filter(|craft| is_out(craft) && craft.waits_for() != Some(Order::Taxi)).count();
+        for craft in shift.craft.iter().filter(|craft| craft.waits_for() == Some(Order::Taxi)) {
+            if craft.gate.is_some() {
+                if out >= MOST_OUT {
+                    continue;
+                }
+                out += 1;
+            }
+            orders.push((craft.id, Order::Taxi));
+        }
+        let is_released = orders.iter().any(|(_, order)| *order == Order::TakeOff);
+        if is_released || self.is_runway_taken(shift) {
+            return;
+        }
+        let next = shift.craft.iter().filter(|craft| craft.waits_for() == Some(Order::Land)).map(|craft| (place(shift, craft).0, craft.id));
+        if let Some((ahead, id)) = next.min_by(|one, other| one.0.total_cmp(&other.0)) {
+            if ahead < CLEARS_FROM {
+                orders.push((id, Order::Land));
+            }
+        }
     }
 }
 

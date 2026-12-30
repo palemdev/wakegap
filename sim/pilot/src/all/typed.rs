@@ -6,7 +6,12 @@
 //! | `A40` or `A4000` | 4,000 ft. Up to three digits are hundreds of feet. `C` and `D` do the same. |
 //! | `S180` | 180 kt |
 //! | `ILS` | Cleared for the approach |
+//! | `LAND` | Cleared to land |
+//! | `AROUND` | Go around |
+//! | `LINEUP` | Line up and wait |
 //! | `GO` | Cleared for take-off |
+//! | `TAXI` | Taxi, or push back |
+//! | `HOLD` | Hold position |
 //!
 //! Who it is for comes first, as `MWE308`, `MWE 308` or `308`. Without it, it is for whoever is chosen.
 
@@ -87,6 +92,11 @@ fn order(word: &str) -> Option<Order> {
     match word {
         "ILS" => return Some(Order::Approach),
         "GO" => return Some(Order::TakeOff),
+        "LAND" => return Some(Order::Land),
+        "AROUND" => return Some(Order::GoAround),
+        "LINEUP" => return Some(Order::LineUp),
+        "TAXI" => return Some(Order::Taxi),
+        "HOLD" => return Some(Order::Hold),
         _ => {}
     }
     let mut letters = word.chars();

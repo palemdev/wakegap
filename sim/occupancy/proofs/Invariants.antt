@@ -1,0 +1,18 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.occupancy.crate.given use grant-given, release-given
+from Rattle.occupancy.specs use reports_of, without
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub release {𝓁} : release-given {𝓁, _}
+release = record {
+  loop-before = λ now. now.kept ++ without now.id now.before-iterator ≡ without now.id now.args.uses.old;
+}
+
+abbrev pub grant {𝓁} : grant-given {𝓁, _}
+grant = record {
+  loop-before = λ now. now.reports.old ++ reports_of now.new now.before-iterator
+      ≡ now.args.reports.old ++ reports_of now.new now.uses.old;
+}

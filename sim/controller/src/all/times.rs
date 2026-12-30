@@ -17,6 +17,10 @@ const MARGIN: f64 = 0.6;
 /// next arrival may be at its last look, with that arrival's way from there.
 pub const ROLL_OUT: f64 = 35.0;
 const TAKE_OFF: f64 = 92.0;
+/// Where somebody plays the tower, an arrival has the runway for so many seconds after the threshold, and the next one needs
+/// it, and the pilot's answer, some seconds before that.
+pub const ROLL_OUT_TO_EXIT: f64 = 75.0;
+pub const LAST_LOOK: f64 = 25.0;
 /// Slower than this it leaves the runway, in m/s.
 const TAXI: f64 = 8.0;
 
@@ -65,8 +69,9 @@ pub fn needed_gap(shift: &Shift, craft: &Craft, miles: f64) -> f64 {
 }
 
 /// The same if somebody takes off between the two.
-pub fn needed_for_take_off(_: &Shift) -> f64 {
-    ROLL_OUT + TAKE_OFF
+pub fn needed_for_take_off(shift: &Shift) -> f64 {
+    let roll_out = if shift.has_tower { ROLL_OUT_TO_EXIT } else { ROLL_OUT };
+    roll_out + TAKE_OFF
 }
 
 /// Until the runway is free, if somebody rolls out on it.

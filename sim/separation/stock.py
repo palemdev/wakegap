@@ -1,8 +1,10 @@
 #!/usr/bin/python3 -I
-"""Writes the judge as stock Rust can compile it: the same code, without contracts and marks.
+"""Writes a proved package as stock Rust can compile it: the same code, without contracts and marks.
 
-    stock.py FOLDER     writes FOLDER/stock.rs, and the tests beside it
-    stock.py --test     compiles that with stock Rust in a temporary folder and runs the tests
+    stock.py FOLDER [PACKAGE]     writes FOLDER/stock.rs, and the tests beside it
+    stock.py --test [PACKAGE]     compiles that with stock Rust in a temporary folder and runs the tests
+
+PACKAGE is a folder such as sim/occupancy, and without one it is the judge.
 
 So a build with stock Rust runs the code that was proved. It stops if anything is left that only Rattle knows.
 """
@@ -12,7 +14,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-SOURCE = Path(__file__).resolve().parent / "src"
+SOURCE = (Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).resolve().parent) / "src"
 # What has a body in braces and goes away with it.
 CLAUSES = re.compile(r"^[ \t]*ensures\b[^{\n]*\{", re.M)
 LINES = re.compile(r"^(?:#\[total\]|#!\[targets\(.*\)\]\n)\n", re.M)
@@ -49,7 +51,7 @@ def test():
             subprocess.run([name + "/run"], check=True)
 
 
-if len(sys.argv) != 2:
+if len(sys.argv) not in (2, 3):
     sys.exit(__doc__)
 if sys.argv[1] == "--test":
     test()

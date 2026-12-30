@@ -16,7 +16,7 @@ fn arrival(ahead: f64, right: f64, feet: f64) -> (Flight, Pilot) {
 
 fn run(flight: &mut Flight, pilot: &mut Pilot, from: u64, ticks: u64, is_free: bool) -> Vec<Word> {
     let mut words = Vec::new();
-    let field = Field { runway: RUNWAY, is_free, may_enter: is_free };
+    let field = Field { runway: RUNWAY, is_free, may_enter: is_free, may_line_up: is_free, has_tower: false };
     for tick in from..from + ticks {
         pilot.act(tick, flight, &field, &mut words);
         step(&mut flight.aircraft, &flight.performance, &flight.targets, CALM);
@@ -116,7 +116,7 @@ fn in_phase(phase: Phase) -> (Flight, Pilot) {
     (flight, pilot)
 }
 
-const PHASES: [Phase; 8] = [
+const PHASES: [Phase; 10] = [
     Phase::Free,
     Phase::Localiser(RUNWAY),
     Phase::GlidePath(RUNWAY),
@@ -125,18 +125,26 @@ const PHASES: [Phase; 8] = [
     Phase::Holding(RUNWAY),
     Phase::TakeOff(RUNWAY),
     Phase::ClimbOut(RUNWAY),
+    Phase::LinedUp(RUNWAY),
+    Phase::Taxi(RUNWAY),
 ];
 
 /// What each order does in each phase, in the order of `PHASES`. This is the table.
-fn table() -> [(Order, [Option<Refusal>; 8]); 5] {
-    use Refusal::{Landing, NotFlying, NotWaiting, OnGlidePath};
-    let landing = Some(Landing);
+fn table() -> [(Order, [Option<Refusal>; 10]); 10] {
+    use Refusal::{Landing, NotApproaching, NotFlying, NotTaxiing, NotWaiting, OnGlidePath, TakingOff};
+    let (landing, flying, waiting) = (Some(Landing), Some(NotFlying), Some(NotWaiting));
+    let (taxiing, near) = (Some(NotTaxiing), Some(NotApproaching));
     [
-        (Order::Heading { degrees: 90, turn: Turn::Left }, [None, None, None, landing, landing, None, None, None]),
-        (Order::Altitude { feet: 5000 }, [None, None, Some(OnGlidePath), landing, landing, None, None, None]),
-        (Order::Speed { knots: 200 }, [None, None, None, landing, landing, None, None, None]),
-        (Order::Approach, [None, None, None, landing, landing, Some(NotFlying), Some(NotFlying), None]),
-        (Order::TakeOff, [Some(NotWaiting), Some(NotWaiting), Some(NotWaiting), landing, landing, None, Some(NotWaiting), Some(NotWaiting)]),
+        (Order::Heading { degrees: 90, turn: Turn::Left }, [None, None, None, landing, landing, None, None, None, None, None]),
+        (Order::Altitude { feet: 5000 }, [None, None, Some(OnGlidePath), landing, landing, None, None, None, None, None]),
+        (Order::Speed { knots: 200 }, [None, None, None, landing, landing, None, None, None, None, None]),
+        (Order::Approach, [None, None, None, landing, landing, flying, flying, None, flying, flying]),
+        (Order::TakeOff, [waiting, waiting, waiting, landing, landing, None, waiting, waiting, None, waiting]),
+        (Order::LineUp, [waiting, waiting, waiting, landing, landing, None, waiting, waiting, waiting, waiting]),
+        (Order::Land, [near, None, None, landing, landing, flying, flying, near, flying, flying]),
+        (Order::GoAround, [near, None, None, landing, landing, flying, flying, near, flying, flying]),
+        (Order::Taxi, [taxiing, taxiing, taxiing, landing, landing, taxiing, taxiing, taxiing, taxiing, None]),
+        (Order::Hold, [taxiing, taxiing, taxiing, landing, landing, None, Some(TakingOff), taxiing, None, None]),
     ]
 }
 
@@ -152,7 +160,14 @@ fn after(order: Order, before: Targets, phase: Phase) -> Targets {
         Order::Altitude { feet } => Targets { altitude: feet as f64 * FOOT, ..before },
         Order::Speed { knots } => Targets { speed: knots as f64 * KNOT, ..before },
         Order::Approach => Targets { approach: Some(RUNWAY), ..before },
-        Order::TakeOff => before,
+        Order::GoAround => Targets {
+            heading: RUNWAY.heading,
+            turn: Turn::Shortest,
+            altitude: AROUND_FEET * FOOT,
+            speed: AROUND_KNOTS * KNOT,
+            approach: None,
+        },
+        Order::TakeOff | Order::LineUp | Order::Land | Order::Taxi | Order::Hold => before,
     }
 }
 
@@ -162,8 +177,8 @@ fn hear_and_act(flight: &mut Flight, pilot: &mut Pilot, orders: &[Order]) -> Vec
     for &order in orders {
         pilot.hear(0, order);
     }
-    pilot.act(DELAY, flight, &Field { runway: RUNWAY, is_free: true, may_enter: false }, &mut words);
-    words.retain(|word| matches!(word, Word::Does(_) | Word::Refuses(..)));
+    pilot.act(DELAY, flight, &Field { runway: RUNWAY, is_free: true, may_enter: false, may_line_up: false, has_tower: false }, &mut words);
+    words.retain(|word| matches!(word, Word::Does(_) | Word::Refuses(..) | Word::GoesAround(Reason::Told)));
     words
 }
 
@@ -175,12 +190,21 @@ fn each_order_does_what_its_table_says_also_twice() {
             let before = flight.targets;
             let answer = match refusal {
                 Some(why) => Word::Refuses(order, why),
+                None if order == Order::GoAround => Word::GoesAround(Reason::Told),
                 None => Word::Does(order),
             };
             let wanted = if refusal.is_some() { before } else { after(order, before, phase) };
             assert!(hear_and_act(&mut flight, &mut pilot, &[order]) == [answer]);
-            assert!(flight.targets == wanted && flight.aircraft.phase == phase);
-            assert!(pilot.told(&flight).is_released == (order == Order::TakeOff && refusal.is_none()));
+            // On the free runway it goes at once.
+            let is_off = (order, phase) == (Order::TakeOff, Phase::LinedUp(RUNWAY));
+            assert!(flight.targets == wanted && flight.aircraft.phase == if is_off { Phase::TakeOff(RUNWAY) } else { phase });
+            let told = pilot.told(&flight);
+            let is_it = |what: Order| order == what && refusal.is_none();
+            assert!((told.is_released, told.may_line_up, told.may_land, told.may_taxi)
+                == (is_it(Order::TakeOff), is_it(Order::LineUp), is_it(Order::Land), is_it(Order::Taxi)));
+            if is_off || (order == Order::GoAround && refusal.is_none()) {
+                continue;
+            }
             assert!(hear_and_act(&mut flight, &mut pilot, &[order, order]) == [answer]);
             assert!(flight.targets == wanted && flight.aircraft.phase == phase);
         }
@@ -217,6 +241,68 @@ fn it_takes_off_once_the_runway_is_free() {
     assert!(flight.aircraft.phase == Phase::Free);
 }
 
+/// Somebody plays the tower.
+fn play_tower(flight: &mut Flight, pilot: &mut Pilot, from: u64, ticks: u64, may_enter: bool, may_line_up: bool) -> Vec<Word> {
+    let mut words = Vec::new();
+    let field = Field { runway: RUNWAY, is_free: may_enter, may_enter, may_line_up, has_tower: true };
+    for tick in from..from + ticks {
+        pilot.act(tick, flight, &field, &mut words);
+        step(&mut flight.aircraft, &flight.performance, &flight.targets, CALM);
+    }
+    words
+}
+
+#[test]
+fn with_a_tower_nobody_lands_without_a_clearance() {
+    for is_cleared in [false, true] {
+        let (mut flight, mut pilot) = arrival(12.0, 0.0, 3000.0);
+        pilot.hear(0, Order::Approach);
+        if is_cleared {
+            pilot.hear(200, Order::Land);
+        }
+        let words = play_tower(&mut flight, &mut pilot, 0, 20 * 420, true, true);
+        assert!(matches!(flight.aircraft.phase, Phase::Ground(_)) == is_cleared && pilot.may_land() == is_cleared);
+        assert!(words.contains(&Word::GoesAround(Reason::NotCleared)) != is_cleared);
+    }
+}
+
+#[test]
+fn going_around_or_a_heading_takes_the_clearance_to_land_away() {
+    for order in [Order::GoAround, Order::Heading { degrees: 90, turn: Turn::Shortest }] {
+        let (mut flight, mut pilot) = in_phase(Phase::GlidePath(RUNWAY));
+        pilot.hear(0, Order::Land);
+        play_tower(&mut flight, &mut pilot, 0, 100, true, true);
+        assert!(pilot.may_land());
+        pilot.hear(100, order);
+        assert!(!pilot.told(&flight).may_land || order != Order::GoAround);
+        play_tower(&mut flight, &mut pilot, 100, 100, true, true);
+        assert!(!pilot.may_land() && flight.targets.approach.is_none());
+    }
+}
+
+#[test]
+fn it_lines_up_waits_and_goes_when_it_is_told() {
+    let (mut flight, mut pilot) = in_phase(Phase::Holding(RUNWAY));
+    pilot.hear(0, Order::LineUp);
+    // Somebody is about to land, and then rolls out ahead.
+    assert!(play_tower(&mut flight, &mut pilot, 0, 400, false, false) == [Word::Does(Order::LineUp)]);
+    assert!(flight.aircraft.phase == Phase::Holding(RUNWAY));
+    assert!(play_tower(&mut flight, &mut pilot, 400, 1000, false, true).is_empty());
+    assert!(flight.aircraft.phase == Phase::LinedUp(RUNWAY) && flight.aircraft.airspeed == 0.0);
+    assert!(flight.aircraft.position.x.abs() < 1.0 && flight.aircraft.position.y.abs() < 1.0);
+    // Cleared too early, it waits until the runway is free.
+    pilot.hear(1400, Order::TakeOff);
+    play_tower(&mut flight, &mut pilot, 1400, 200, false, true);
+    assert!(flight.aircraft.phase == Phase::LinedUp(RUNWAY));
+    pilot.hear(1600, Order::Hold);
+    play_tower(&mut flight, &mut pilot, 1600, 100, false, true);
+    play_tower(&mut flight, &mut pilot, 1700, 100, true, true);
+    assert!(flight.aircraft.phase == Phase::LinedUp(RUNWAY) && !pilot.is_released());
+    pilot.hear(1800, Order::TakeOff);
+    play_tower(&mut flight, &mut pilot, 1800, 1500, true, true);
+    assert!(!flight.aircraft.phase.is_on_ground());
+}
+
 #[test]
 fn typed_orders_are_read() {
     let left = Order::Heading { degrees: 270, turn: Turn::Left };
@@ -227,6 +313,11 @@ fn typed_orders_are_read() {
         ("308 A40 S180", call("", 308), vec![Order::Altitude { feet: 4000 }, Order::Speed { knots: 180 }]),
         ("a4000", None, vec![Order::Altitude { feet: 4000 }]),
         ("FLK7 GO", call("FLK", 7), vec![Order::TakeOff]),
+        ("FLK7 lineup", call("FLK", 7), vec![Order::LineUp]),
+        ("ils land", None, vec![Order::Approach, Order::Land]),
+        ("7 around", call("", 7), vec![Order::GoAround]),
+        ("7 TAXI", call("", 7), vec![Order::Taxi]),
+        ("HOLD", None, vec![Order::Hold]),
         ("R005 H360", None, vec![Order::Heading { degrees: 5, turn: Turn::Right }, Order::Heading { degrees: 360, turn: Turn::Shortest }]),
     ] {
         assert!(read(text) == Ok(Typed { call: wanted, orders }));

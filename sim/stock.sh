@@ -9,11 +9,12 @@ out=${STOCK_OUT:-$(dirname "$0")/target}
 mkdir -p "$out"
 out=$(realpath "$out")
 cd "$(dirname "$0")/.."
-# The judge without its contracts, which stock Rust doesn't know.
+# What is proved, without its contracts, which stock Rust doesn't know.
 python3 sim/separation/stock.py "$out/separation/src"
+python3 sim/separation/stock.py "$out/occupancy/src" sim/occupancy
 # From the lowest crate up, each with its folder. Each may use all those before it.
-crates=(elementary:sim/elementary math:sim/math tb_text:text flight:sim/flight pilot:sim/pilot separation:$out/separation
-    shift:sim/shift controller:sim/controller)
+crates=(elementary:sim/elementary math:sim/math tb_text:text flight:sim/flight pilot:sim/pilot ground:sim/ground
+    separation:$out/separation occupancy:$out/occupancy shift:sim/shift controller:sim/controller)
 programs=(towerlab:towerlab)
 
 read -ra chosen <<<"${STOCK_FLAGS:--C overflow-checks=on}"

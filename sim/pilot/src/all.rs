@@ -36,10 +36,20 @@ pub enum Order {
     Altitude { feet: u32 },
     /// Indicated airspeed.
     Speed { knots: u32 },
-    /// Cleared for the ILS approach, and to land.
+    /// Cleared for the ILS approach. Where nobody plays the tower, that is to land too.
     Approach,
+    /// Cleared to land.
+    Land,
+    /// To give up the approach, and fly on.
+    GoAround,
     /// Cleared for take-off. The pilot goes as soon as nobody is on the runway or about to land on it.
     TakeOff,
+    /// Onto the runway behind whoever is ahead there, and to wait on it.
+    LineUp,
+    /// From the stand or the exit to where it wants to go, or on after a `Hold`.
+    Taxi,
+    /// To stop on the ground, and to forget a clearance for the runway that it hasn't used yet.
+    Hold,
 }
 
 impl Order {
@@ -52,6 +62,11 @@ impl Order {
                 | (Order::Speed { .. }, Order::Speed { .. })
                 | (Order::Approach, Order::Approach)
                 | (Order::TakeOff, Order::TakeOff)
+                | (Order::Land | Order::GoAround, Order::Land | Order::GoAround)
+                | (Order::LineUp | Order::Hold, Order::LineUp | Order::Hold)
+                | (Order::Taxi, Order::Taxi | Order::Hold)
+                | (Order::TakeOff, Order::Hold)
+                | (Order::Hold, Order::Taxi | Order::TakeOff)
         )
     }
 }
@@ -69,12 +84,22 @@ pub enum Refusal {
     NotFlying,
     /// It doesn't wait at the runway, so it can't take off.
     NotWaiting,
+    /// It isn't on an approach, so it can't land.
+    NotApproaching,
+    /// It isn't on a taxiway or a stand.
+    NotTaxiing,
+    /// It rolls already.
+    TakingOff,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reason {
     TooHigh,
     RunwayOccupied,
+    /// Nobody has cleared it to land.
+    NotCleared,
+    /// The controller wanted it.
+    Told,
 }
 
 /// What a pilot says.
@@ -89,6 +114,10 @@ pub enum Word {
     GoesAround(Reason),
     /// Waiting at the runway.
     Ready,
+    /// On its stand, counted from 1, and ready to be pushed back.
+    ReadyAtStand { stand: u32 },
+    /// It has left the runway, and waits beyond the exit.
+    Vacated,
     /// In the air after its take-off, on the way to this height in feet.
     Airborne { feet: u32 },
 }
@@ -103,6 +132,11 @@ pub struct Told {
     pub is_cleared: bool,
     /// For take-off.
     pub is_released: bool,
+    /// To land.
+    pub may_land: bool,
+    /// Onto the runway, to wait there.
+    pub may_line_up: bool,
+    pub may_taxi: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -120,6 +154,9 @@ pub struct Pilot {
     is_established: bool,
     /// Cleared for take-off.
     is_released: bool,
+    may_land: bool,
+    may_line_up: bool,
+    may_taxi: bool,
     /// Whether it was on its wheels in the last step.
     was_rolling: bool,
 }
@@ -132,6 +169,10 @@ pub struct Field {
     pub is_free: bool,
     /// Nobody else is about to land on it either.
     pub may_enter: bool,
+    /// Nobody else is about to land on it or stands at its beginning, so one can line up behind whoever is further on.
+    pub may_line_up: bool,
+    /// Somebody plays the tower, so nobody lands without a clearance.
+    pub has_tower: bool,
 }
 
 /// Whether an aircraft that hasn't touched down is so near to its runway that nobody may enter it any more.
@@ -159,7 +200,34 @@ pub fn knots_of(speed: f64) -> u32 {
 
 impl Pilot {
     pub fn new(delay: u64) -> Pilot {
-        Pilot { delay, pending: Vec::new(), is_established: false, is_released: false, was_rolling: false }
+        Pilot {
+            delay,
+            pending: Vec::new(),
+            is_established: false,
+            is_released: false,
+            may_land: false,
+            may_line_up: false,
+            may_taxi: false,
+            was_rolling: false,
+        }
+    }
+
+    /// Whether it does what it was cleared for: to land, to take off, to line up, and to taxi. Unlike with `told`, an order
+    /// that the pilot hasn't answered yet doesn't count.
+    pub fn may_land(&self) -> bool {
+        self.may_land
+    }
+
+    pub fn is_released(&self) -> bool {
+        self.is_released
+    }
+
+    pub fn may_line_up(&self) -> bool {
+        self.may_line_up
+    }
+
+    pub fn may_taxi(&self) -> bool {
+        self.may_taxi
     }
 
     /// Takes in an order at `tick`. One of the same kind that still waits is forgotten.
@@ -182,6 +250,9 @@ impl Pilot {
             knots: knots_of(speed),
             is_cleared: approach.is_some(),
             is_released: self.is_released,
+            may_land: self.may_land,
+            may_line_up: self.may_line_up,
+            may_taxi: self.may_taxi,
         };
         for pending in &self.pending {
             if refusal(&pending.order, flight).is_some() {
@@ -196,6 +267,11 @@ impl Pilot {
                 Order::Speed { knots } => told.knots = knots,
                 Order::Approach => told.is_cleared = true,
                 Order::TakeOff => told.is_released = true,
+                Order::Land => told.may_land = true,
+                Order::GoAround => (told.is_cleared, told.may_land) = (false, false),
+                Order::LineUp => told.may_line_up = true,
+                Order::Taxi => told.may_taxi = true,
+                Order::Hold => (told.is_released, told.may_line_up, told.may_taxi) = (false, false, false),
             }
         }
         told
@@ -205,6 +281,7 @@ impl Pilot {
     /// for each step.
     pub fn act(&mut self, tick: u64, flight: &mut Flight, field: &Field, words: &mut Vec<Word>) {
         let mut waiting = Vec::new();
+        let mut is_told_around = false;
         for pending in std::mem::take(&mut self.pending) {
             if pending.due > tick {
                 waiting.push(pending);
@@ -215,15 +292,24 @@ impl Pilot {
                 None => {
                     match pending.order {
                         Order::TakeOff => self.is_released = true,
+                        Order::Land => self.may_land = true,
+                        Order::GoAround => is_told_around = true,
+                        Order::LineUp => self.may_line_up = true,
+                        Order::Taxi => self.may_taxi = true,
+                        Order::Hold => (self.is_released, self.may_line_up, self.may_taxi) = (false, false, false),
                         _ => follow(&pending.order, flight, &field.runway),
                     }
-                    words.push(Word::Does(pending.order));
+                    // Who goes around says so below.
+                    if pending.order != Order::GoAround {
+                        words.push(Word::Does(pending.order));
+                    }
                 }
             }
         }
         self.pending = waiting;
 
-        if let Some(reason) = why_around(flight, field) {
+        let reason = if is_told_around { Some(Reason::Told) } else { why_around(flight, field, self.may_land) };
+        if let Some(reason) = reason {
             flight.targets = Targets {
                 heading: field.runway.heading,
                 turn: Turn::Shortest,
@@ -240,9 +326,14 @@ impl Pilot {
             words.push(Word::Established);
         }
         self.is_established = is_established;
+        // Without an approach there is nothing to land from.
+        self.may_land = self.may_land && flight.targets.approach.is_some();
 
-        if let (Phase::Holding(runway), true, true) = (flight.aircraft.phase, self.is_released, field.may_enter) {
-            flight.aircraft.phase = Phase::TakeOff(runway);
+        match flight.aircraft.phase {
+            Phase::Holding(runway) if self.is_released && field.may_enter => flight.aircraft.phase = Phase::TakeOff(runway),
+            Phase::Holding(runway) if self.may_line_up && field.may_line_up => flight.aircraft.phase = Phase::LinedUp(runway),
+            Phase::LinedUp(runway) if self.is_released && field.is_free => flight.aircraft.phase = Phase::TakeOff(runway),
+            _ => {}
         }
         let is_rolling = matches!(flight.aircraft.phase, Phase::TakeOff(_));
         if self.was_rolling && !is_rolling {
@@ -259,7 +350,15 @@ fn refusal(order: &Order, flight: &Flight) -> Option<Refusal> {
     }
     match *order {
         Order::Approach if phase.is_on_ground() => Some(Refusal::NotFlying),
-        Order::TakeOff if !matches!(phase, Phase::Holding(_)) => Some(Refusal::NotWaiting),
+        Order::TakeOff if !matches!(phase, Phase::Holding(_) | Phase::LinedUp(_)) => Some(Refusal::NotWaiting),
+        Order::LineUp if !matches!(phase, Phase::Holding(_)) => Some(Refusal::NotWaiting),
+        Order::Land | Order::GoAround if phase.is_on_ground() => Some(Refusal::NotFlying),
+        Order::Land if flight.targets.approach.is_none() => Some(Refusal::NotApproaching),
+        Order::GoAround if phase == Phase::Free => Some(Refusal::NotApproaching),
+        Order::GoAround if matches!(phase, Phase::ClimbOut(_)) => Some(Refusal::NotApproaching),
+        Order::Hold if matches!(phase, Phase::TakeOff(_)) => Some(Refusal::TakingOff),
+        Order::Hold if !phase.is_on_ground() => Some(Refusal::NotTaxiing),
+        Order::Taxi if !matches!(phase, Phase::Taxi(_)) => Some(Refusal::NotTaxiing),
         Order::Heading { degrees, .. } if degrees == 0 || degrees > 360 => Some(Refusal::NoSuchHeading),
         Order::Altitude { .. } if matches!(phase, Phase::GlidePath(_)) => Some(Refusal::OnGlidePath),
         Order::Altitude { feet } if feet < LEAST_FEET => Some(Refusal::TooLow),
@@ -282,16 +381,17 @@ fn follow(order: &Order, flight: &mut Flight, runway: &Runway) {
         Order::Altitude { feet } => flight.targets.altitude = feet as f64 * FOOT,
         Order::Speed { knots } => flight.targets.speed = knots as f64 * KNOT,
         Order::Approach => flight.targets.approach = Some(*runway),
-        // The pilot waits with it until the runway is free.
-        Order::TakeOff => {}
+        // The pilot remembers these, and waits with them until it is time.
+        Order::TakeOff | Order::LineUp | Order::Land | Order::GoAround | Order::Taxi | Order::Hold => {}
     }
 }
 
-fn why_around(flight: &Flight, field: &Field) -> Option<Reason> {
+fn why_around(flight: &Flight, field: &Field, may_land: bool) -> Option<Reason> {
     let (ahead, _) = field.runway.seen(flight.aircraft.position);
     match flight.aircraft.phase {
         Phase::Localiser(_) if ahead < DECISION => Some(Reason::TooHigh),
         Phase::GlidePath(_) if ahead < LAST_LOOK && !field.is_free => Some(Reason::RunwayOccupied),
+        Phase::GlidePath(_) if ahead < LAST_LOOK && field.has_tower && !may_land => Some(Reason::NotCleared),
         _ => None,
     }
 }

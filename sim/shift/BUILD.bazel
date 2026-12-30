@@ -5,7 +5,9 @@ rattle_library(
     const_eval = True,
     deps = [
         "//sim/flight",
+        "//sim/ground",
         "//sim/math",
+        "//sim/occupancy",
         "//sim/pilot",
         "//sim/separation",
         "//text:tb_text",

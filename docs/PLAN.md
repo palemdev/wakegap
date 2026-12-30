@@ -114,7 +114,7 @@ mouse / keys / voice / other player / scripted controller
 | Level | What | Claim |
 |---|---|---|
 | Correct | `separation` | It reports two aircraft exactly when they are closer than the rule allows, for all positions, rounded to whole metres and feet |
-| Correct | The runway's state | Never cleared for two aircraft at once without the judge reporting it |
+| Correct | `occupancy`, the runway's state | Never cleared for two aircraft at once without the judge reporting it, and it reports nothing else. Only lining up behind one that rolls out or takes off is allowed together |
 | Correct | `codec`, copied | As in Trailbrake |
 | Memory-safe | Everything else in Rattle | No memory corruption and no data races |
 | Assumed | The C backend | Nothing |
@@ -174,7 +174,7 @@ If only the proof fails, the judge gets tests in its place and the game goes on.
 
 **M1b is built** (2026-12-30), and the owner approved it that day. The tests of section 6 pass. It differs from the plan in this:
 
-- **The runway's state isn't proved** (section 5). A test shows that there are never two aircraft on it, since pilots wait at the runway until it is free, or go around. The proof belongs to M2, where the tower clears aircraft onto it.
+- **The runway's state isn't proved** (section 5). A test shows that there are never two aircraft on it, since pilots wait at the runway until it is free, or go around. The proof belongs to M2, where the tower clears aircraft onto it, and M2b has it.
 - **Which rule applies to two aircraft** is decided by code that is only tested. What is proved is the distances: too close, and in the wake.
 - **The runway in use doesn't change,** though the wind turns.
 - **Recordings** are the orders with their ticks in memory. Nothing saves them to a file yet.
@@ -195,6 +195,12 @@ M2 comes in three steps, each of which the owner tries before the next:
 | M2c | Night, rain and fog | You run one hour of radar and tower together |
 
 **M2a is built** and approved (2026-12-30). `game/tower` has all of it as plain shapes made by code, and changes nothing in the shift. What moves on the ground beyond the shift's own aircraft is only a picture until M2b: the queue at the runway, the way to a stand, and those who are parked. A departure appears at the end of the queue.
+
+**M2b is built** (2026-12-30) and waits for the owner. The new shift "Tower and ground" has it, and the three before it run exactly as they did. It differs from the plan in this:
+
+- **What is proved** is the list of who may use the runway, in `sim/occupancy`. Which entry an aircraft gets, from what it was told and where it is, is decided by code in `sim/shift` that is only tested.
+- **Stands and exits** are chosen by the game, not by the player.
+- **Taxiing** is one way along one taxiway, so nobody ever meets head-on or crosses the runway. Pilots keep their distance themselves. A day with 626 aircraft has a longest standstill of 132 s, and the limit in the test is 600 s.
 
 ## 8. Voices
 

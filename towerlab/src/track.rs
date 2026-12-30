@@ -49,6 +49,8 @@ fn fly(
                 Phase::Flare(_) => "flare",
                 Phase::Ground(_) => "ground",
                 Phase::Holding(_) => "holding",
+                Phase::LinedUp(_) => "lined up",
+                Phase::Taxi(_) => "taxiing",
                 Phase::TakeOff(_) => "take-off",
                 Phase::ClimbOut(_) => "climb-out",
             };

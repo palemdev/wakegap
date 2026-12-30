@@ -1,0 +1,51 @@
+-- The rules of the runway, and what is proved about who may use it.
+
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.occupancy.types use Kind, Landing, LinedUp, Report, RollingOut, TakingOff, Use
+from native.Bool use eqb
+from native.List use get_elem?
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use some as Some
+from std.Path use ◌≡◌
+
+-- ---- Two uses
+
+-- Lining up behind one that rolls out or takes off is fine. Nothing else goes together.
+abbrev pub clash : (one other : Kind) → Bool
+clash Landing _ = true
+clash RollingOut Landing = true
+clash RollingOut RollingOut = true
+clash RollingOut LinedUp = false
+clash RollingOut TakingOff = true
+clash LinedUp Landing = true
+clash LinedUp RollingOut = false
+clash LinedUp LinedUp = true
+clash LinedUp TakingOff = false
+clash TakingOff Landing = true
+clash TakingOff RollingOut = true
+clash TakingOff LinedUp = false
+clash TakingOff TakingOff = true
+
+-- ---- All uses
+
+abbrev pub without : (id : ℕ) → List Use → List Use
+without _ [] = []
+without id (x ∷ rest) = cond (eqb x.id id) [] [ x ] ++ without id rest
+
+abbrev pub report : (one other : Use) → Report
+report one other = record { one = one.id; other = other.id }
+
+-- One for each that clashes with the new one, and no other.
+abbrev pub reports_of : (new : Use) → List Use → List Report
+reports_of _ [] = []
+reports_of new (x ∷ rest) = cond (clash x.kind new.kind) [ report x new ] [] ++ reports_of new rest
+
+abbrev pub In : Report → List Report → Type 0
+In one list = (n : ℕ) × (get_elem? list n ≡ Some one)
+
+-- Any two uses that clash have been reported.
+abbrev pub Watched : List Use → List Report → Type 0
+Watched uses reports =
+    (i j : ℕ) (one other : Use) → i < j → get_elem? uses i ≡ Some one → get_elem? uses j ≡ Some other
+    → clash one.kind other.kind ≡ true → In (report one other) reports
