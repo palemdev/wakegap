@@ -213,7 +213,7 @@ M2 comes in three steps, each of which the owner tries before the next:
 
 ## 8. Voices
 
-- **Pilots' voices** are recorded pieces, such as digits and phrases in several voices, that the game joins together. Our own radio effect with its narrow band and noise hides the joins. They come from a speech service, in three voices so far, which the owner chose on 2026-12-30. [VOICES.md](VOICES.md) has the details.
+- **Pilots' voices** are recorded pieces, such as digits and phrases in several voices, that the game joins together. Our own radio effect with its narrow band and noise hides the joins. They come from a speech service, in three voices, which the owner approved in the game on 2026-12-30 and which are enough for now. [VOICES.md](VOICES.md) has the details.
 - **Understanding you** is the riskiest part. The language is small: call signs, digits and some forty phrases. So a small recogniser of our own may do, trained beforehand and run in Rattle. It gets a trial with a limit before anything is built on it.
 - **An existing recogniser** such as whisper.cpp would be easier, but breaks the rule of nothing but SDL3 and Vulkan.
 

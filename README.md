@@ -2,7 +2,7 @@
 
 A realistic air traffic control game with its own engine, to be written in [Rattle](https://github.com/anthropics/rattle). You guide aircraft in on the radar and run the tower of one airport.
 
-**Status:** seven shifts can be played, with the mouse or typed orders. In the later ones, arrivals and departures share a runway between high ground, with wind and with the wake of heavy aircraft. From the tower you can watch them land and take off in 3D, and in the last three shifts you also clear them to land and guide them between stand and runway, by day, on a rainy night and in fog. The pilots answer with voices of their own, by a radio. [docs/PLAN.md](docs/PLAN.md) has the plan, [docs/trials](docs/trials) what was tried first, and [docs/concept.html](docs/concept.html) a drawing of the main screen.
+**Status:** seven shifts can be played, with the mouse or typed orders. In the later ones, arrivals and departures share a runway between high ground, with wind and with the wake of heavy aircraft. From the tower you can watch them land and take off in 3D, and in the last three shifts you also clear them to land and guide them between stand and runway, by day, on a rainy night and in fog. The pilots answer with voices of their own, by a radio. The release on itch.io doesn't have the voices yet. [docs/PLAN.md](docs/PLAN.md) has the plan, [docs/trials](docs/trials) what was tried first, and [docs/concept.html](docs/concept.html) a drawing of the main screen.
 
 ## Playing
 
