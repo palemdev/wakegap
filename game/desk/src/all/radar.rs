@@ -1,11 +1,12 @@
 //! What the radar knows, and its picture.
 
-use super::radio::thousands;
+use super::radio::{thousands, trouble};
 use super::{Desk, Dial};
 use canvas::{Align, Colour};
+use flight::WakeCategory;
 use pilot::{feet_of, knots_of, MILE};
-use scope::{Look, Pen, Rings, Runway, Scope, Spot, Target, CHOSEN, NOTE, PLAIN, WARNING};
-use shift::{Id, Shift, SECOND};
+use scope::{Look, Pen, Rings, Runway, Scope, Spot, Target, CHOSEN, DEPARTURE, NOTE, PLAIN, WARNING};
+use shift::{Craft, Id, Shift, LEAST_OUT, SECOND};
 
 /// The antenna turns once in 4 s.
 const TURN: u64 = 4 * SECOND;
@@ -51,13 +52,15 @@ impl Radar {
     pub fn sweep(&mut self, shift: &Shift) {
         let turn = shift.tick / TURN;
         let is_new_turn = self.turn != Some(turn);
-        if !is_new_turn && shift.craft.iter().all(|craft| self.place_of(craft.id).is_some()) {
+        // Whoever waits beside the runway doesn't show.
+        let shown: Vec<&Craft> = shift.craft.iter().filter(|craft| !craft.is_waiting()).collect();
+        if !is_new_turn && shown.iter().all(|craft| self.place_of(craft.id).is_some()) {
             return;
         }
         self.turn = Some(turn);
         self.needs_spots = true;
-        let mut seen = Vec::with_capacity(shift.craft.len());
-        for craft in &shift.craft {
+        let mut seen = Vec::with_capacity(shown.len());
+        for craft in shown {
             let old = self.seen.iter().position(|old| old.id == craft.id);
             if let (Some(i), false) = (old, is_new_turn) {
                 seen.push(self.seen.remove(i));
@@ -65,7 +68,7 @@ impl Radar {
             }
             let aircraft = &craft.flight.aircraft;
             let place = [aircraft.position.x, aircraft.position.y];
-            let velocity = aircraft.ground_velocity(shift.wind);
+            let velocity = aircraft.ground_velocity(shift.wind_at(aircraft.position.z));
             let (mut trail, spot) = match old {
                 Some(i) => (std::mem::take(&mut self.seen[i].trail), self.seen[i].spot),
                 None => (Vec::new(), None),
@@ -84,11 +87,21 @@ impl Radar {
                 velocity: [velocity.x, velocity.y],
                 trail,
                 name: format!("{}{}", craft.call.code, craft.call.number),
-                info: format!("{:03}{arrow}{speed:03}", (feet_of(aircraft.position.z) + 50) / 100),
+                info: format!("{:03}{arrow}{speed:03}{}", (feet_of(aircraft.position.z) + 50) / 100, wake_mark(craft)),
                 spot,
             });
         }
         self.seen = seen;
+    }
+}
+
+/// Most are medium, so only the others say what they are.
+fn wake_mark(craft: &Craft) -> &'static str {
+    match craft.flight.performance.wake {
+        WakeCategory::Light => " L",
+        WakeCategory::Medium => "",
+        WakeCategory::Heavy => " H",
+        WakeCategory::Super => " S",
     }
 }
 
@@ -99,7 +112,17 @@ impl Desk {
         let (east, north) = flight::direction(runway.heading);
         let end = [threshold[0] + east * shift.airport.length, threshold[1] + north * shift.airport.length];
         scope.rings(&Rings { middle: threshold, step: 5.0 * MILE, count: 8 });
+        for ground in &shift.airport.high_ground {
+            scope.high_ground(&ground.corners, &thousands(ground.lowest));
+        }
         scope.runway(&Runway { threshold, end }, 20);
+        let wanted = self.chosen.and_then(|id| shift.find(id)).and_then(|craft| craft.gate);
+        let has_departures = shift.planned_departures() > 0;
+        for (i, gate) in shift.airport.gates.iter().enumerate().filter(|(_, gate)| gate.is_exit && has_departures) {
+            let (place, is_wanted) = (gate.place(&shift.airport), wanted == Some(i));
+            let colour = if is_wanted { CHOSEN } else { DEPARTURE };
+            scope.note(place, [0.0, 0.0], Align::Centre, if is_wanted { 13.0 } else { 10.0 }, &gate.name, colour);
+        }
         for incident in shift.incidents.iter().filter(|incident| incident.to.is_none()) {
             if let (Some(one), Some(other)) = (self.radar.place_of(incident.between.0), self.radar.place_of(incident.between.1)) {
                 scope.line(one, other, Pen::new(2.0, WARNING));
@@ -145,6 +168,8 @@ impl Desk {
             Look::Warning
         } else if self.chosen == Some(id) {
             Look::Chosen
+        } else if shift.find(id).is_some_and(|craft| craft.gate.is_some()) {
+            Look::Departure
         } else {
             Look::Plain
         }
@@ -176,6 +201,7 @@ impl Desk {
 
     /// The name of the place at the top, and at the bottom what to do next or what is wrong.
     pub(super) fn draw_notes(&self, shift: &Shift, scope: &mut Scope<'_>) {
+        let line = self.draw_line(scope);
         let view = *scope.view();
         let (scale, height) = (view.scale(), view.size()[1]);
         let mut write = |x: f64, y: f64, capital: f64, text: &str, colour: Colour| {
@@ -186,14 +212,11 @@ impl Desk {
             .incidents
             .iter()
             .filter(|incident| incident.to.is_none())
-            .map(|incident| {
-                let (one, other) = incident.calls;
-                format!("Too close: {}{} and {}{}", one.code, one.number, other.code, other.number)
-            })
+            .map(trouble)
             .collect();
-        let mut y = height - 22.0 * scale;
+        let mut y = height - (22.0 + line) * scale;
         if let Some(hint) = self.hint(shift) {
-            write(18.0, y, 13.0, hint, PLAIN);
+            write(18.0, y, 13.0, &hint, PLAIN);
             y -= 26.0 * scale;
         }
         for text in close.iter().take(3) {
@@ -202,15 +225,23 @@ impl Desk {
         }
     }
 
-    fn hint(&self, shift: &Shift) -> Option<&'static str> {
+    /// What to do next. It goes away once it was done.
+    fn hint(&self, shift: &Shift) -> Option<String> {
+        let has_waiting = shift.craft.iter().any(|craft| craft.is_waiting() && !craft.told().is_released);
         if shift.craft.is_empty() {
             None
+        } else if has_waiting && !self.learnt.take_off {
+            Some(String::from("An aircraft is ready to take off. Click it in the list, and press T when there is a gap."))
+        } else if self.chosen.and_then(|id| shift.find(id)).is_some_and(|craft| craft.gate.is_some()) && shift.departed == 0 {
+            Some(format!("Take a departure out by its gate at {} ft or more.", thousands(LEAST_OUT)))
         } else if !self.learnt.heading {
-            Some("Drag from an aircraft to give it a heading.")
+            Some(String::from("Drag from an aircraft to give it a heading. Or press Enter and type its orders."))
         } else if !self.learnt.height {
-            Some("Turn the wheel over an aircraft to change its height. 3,000 ft suits the final approach.")
+            Some(String::from("Turn the wheel over an aircraft to change its height. 3,000 ft suits the final approach."))
         } else if !self.learnt.approach {
-            Some("Point it at the line to the runway, at most 45 degrees off, from 9 miles out or more. Then press I for the ILS.")
+            Some(String::from(
+                "Point it at the line to the runway, at most 45 degrees off, from 9 miles out or more. Then press I for the ILS.",
+            ))
         } else {
             None
         }

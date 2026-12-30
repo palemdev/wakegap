@@ -1,4 +1,5 @@
-//! An aircraft as a point that follows targets: a heading, an altitude, a speed, or a runway's approach.
+//! An aircraft as a point that follows targets: a heading, an altitude, a speed, or a runway's approach. It also takes
+//! off.
 //!
 //! x is east, y north and z up. A heading is clockwise from north, and only this crate turns one into axes. Everything
 //! is in m, m/s and radians. Nothing here panics, whatever the numbers.
@@ -9,6 +10,7 @@
 
 mod air;
 mod approach;
+mod departure;
 mod guide;
 mod hash;
 mod performance;
@@ -96,6 +98,12 @@ pub enum Phase {
     Flare(Runway),
     /// It has touched down, and slows until it stands. It stays there.
     Ground(Runway),
+    /// It waits beside the runway until somebody makes this a `TakeOff`.
+    Holding(Runway),
+    /// It goes out onto the runway and rolls.
+    TakeOff(Runway),
+    /// It is in the air, and goes straight on up to 500 ft above the runway.
+    ClimbOut(Runway),
 }
 
 /// One direction of a runway.
@@ -151,7 +159,13 @@ impl Phase {
             Phase::Localiser(runway) | Phase::GlidePath(runway) | Phase::Flare(runway) | Phase::Ground(runway) => {
                 Some(runway)
             }
+            Phase::Holding(runway) | Phase::TakeOff(runway) | Phase::ClimbOut(runway) => Some(runway),
         }
+    }
+
+    /// On its wheels, on the runway or beside it.
+    pub fn is_on_ground(&self) -> bool {
+        matches!(self, Phase::Ground(_) | Phase::Holding(_) | Phase::TakeOff(_))
     }
 }
 
@@ -214,7 +228,7 @@ impl Aircraft {
 
     /// The velocity over the ground. `wind` is the velocity of the air.
     pub fn ground_velocity(&self, wind: Vec3) -> Vec3 {
-        if let Phase::Ground(runway) = self.phase {
+        if let Phase::Ground(runway) | Phase::Holding(runway) | Phase::TakeOff(runway) = self.phase {
             let (east, north) = sin_cos(runway.heading);
             return vec3(east * self.airspeed, north * self.airspeed, 0.0);
         }
@@ -237,9 +251,12 @@ pub fn step(aircraft: &mut Aircraft, performance: &Performance, targets: &Target
     if !aircraft.is_sound() {
         *aircraft = aircraft.repaired();
     }
-    if let Phase::Ground(runway) = aircraft.phase {
-        approach::roll_out(aircraft, performance, &runway);
-        return;
+    match aircraft.phase {
+        Phase::Ground(runway) => return approach::roll_out(aircraft, performance, &runway),
+        Phase::Holding(_) => return,
+        Phase::TakeOff(runway) => return departure::roll(aircraft, performance, &runway, wind),
+        Phase::ClimbOut(runway) => return departure::climb_out(aircraft, performance, targets, &runway, wind),
+        _ => {}
     }
     let place = approach::follow(aircraft, targets, wind);
     match place {

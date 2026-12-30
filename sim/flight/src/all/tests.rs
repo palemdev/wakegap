@@ -191,3 +191,33 @@ fn headings_and_directions_belong_together() {
     let (ahead, right) = NORTH.seen(vec3(-200.0, -5000.0, 0.0));
     assert!(near(ahead, 5000.0, 1e-6) && near(right, -200.0, 1e-6));
 }
+
+#[test]
+fn it_takes_off_and_climbs_straight_on_before_it_turns() {
+    for (performance, headwind) in [(LIGHT, 0.0), (MEDIUM, 0.0), (HEAVY, 10.0), (SUPER, -3.0)] {
+        let mut aircraft = Aircraft::holding(NORTH);
+        let targets = Targets { heading: FRAC_PI_2, turn: Turn::Shortest, altitude: 700.0, speed: 110.0, approach: None };
+        let wind = vec3(0.0, -headwind, 0.0);
+        for _ in 0..200 {
+            step(&mut aircraft, &performance, &targets, wind);
+        }
+        assert!(aircraft == Aircraft::holding(NORTH) && aircraft.position.x == 90.0);
+        aircraft.phase = Phase::TakeOff(NORTH);
+        let (mut rolled, mut steps) = (0.0, 0);
+        while aircraft.phase != Phase::Free {
+            assert!(steps < 2400);
+            if aircraft.phase == Phase::TakeOff(NORTH) {
+                assert!(aircraft.position.z == 100.0);
+                rolled = aircraft.position.y;
+            }
+            step(&mut aircraft, &performance, &targets, wind);
+            steps += 1;
+        }
+        assert!(rolled > 300.0 && rolled < 2200.0);
+        assert!(aircraft.position.x.abs() < 2.0 && aircraft.position.z >= 252.0);
+        for _ in 0..4000 {
+            step(&mut aircraft, &performance, &targets, wind);
+        }
+        assert!(near(aircraft.heading, FRAC_PI_2, 1e-3) && near(aircraft.position.z, 700.0, 1.0));
+    }
+}

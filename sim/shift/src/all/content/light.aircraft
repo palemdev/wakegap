@@ -1,0 +1,13 @@
+# A small airliner with propellers, below 7 t.
+[aircraft]
+wake = light
+climb = 9.0, 7.5, 5.0, 1.0       # m/s at sea level, 3,000, 6,000 and 12,000 m
+descent = 7.0, 8.0, 9.0, 9.0
+acceleration = 0.7               # m/s^2
+deceleration = 0.6
+braking = 1.8
+rolling = 1.8
+bank = 25                        # degrees
+least_speed = 95                 # kt
+greatest_speed = 240
+approach_speed = 110

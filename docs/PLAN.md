@@ -170,7 +170,15 @@ If only the proof fails, the judge gets tests in its place and the game goes on.
 
 ### M1
 
-**M1a is built** (2026-12-30) and waits for the owner to play it. It differs from the plan above in this: `sim/instruction` is a part of `sim/pilot`, `sim/airport`, `sim/traffic` and the judge's use are in `sim/shift`, and `game/strips` and `game/radio` are in `game/desk`. The shift runs on the thread that draws. One agent built it, not three.
+**M1a is built** (2026-12-30), and the owner approved it that day. It differs from the plan above in this: `sim/instruction` is a part of `sim/pilot`, `sim/airport`, `sim/traffic` and the judge's use are in `sim/shift`, and `game/strips` and `game/radio` are in `game/desk`. The shift runs on the thread that draws. One agent built it, not three.
+
+**M1b is built** (2026-12-30) and waits for the owner to play it. The tests of section 6 pass. It differs from the plan in this:
+
+- **The runway's state isn't proved** (section 5). A test shows that there are never two aircraft on it, since pilots wait at the runway until it is free, or go around. The proof belongs to M2, where the tower clears aircraft onto it.
+- **Which rule applies to two aircraft** is decided by code that is only tested. What is proved is the distances: too close, and in the wake.
+- **The runway in use doesn't change,** though the wind turns.
+- **Recordings** are the orders with their ticks in memory. Nothing saves them to a file yet.
+- The timetable, the files of airports, aircraft and shifts, and their use of the judge are in `sim/shift`. The game picks one of the 20 tested seeds.
 
 M1a is a thin slice through everything, by three agents: `flight` with `pilot`, the radar with the mouse, and the program itself. You play it before any interface is fixed. After that, one agent works on each package, as in Trailbrake's M1b.
 

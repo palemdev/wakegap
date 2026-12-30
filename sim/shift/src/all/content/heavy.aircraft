@@ -1,0 +1,13 @@
+# A long-haul airliner.
+[aircraft]
+wake = heavy
+climb = 11.0, 10.0, 8.0, 3.0     # m/s at sea level, 3,000, 6,000 and 12,000 m
+descent = 8.0, 10.0, 13.0, 13.0
+acceleration = 0.6               # m/s^2
+deceleration = 0.45
+braking = 2.0
+rolling = 1.7
+bank = 25                        # degrees
+least_speed = 130                # kt
+greatest_speed = 340
+approach_speed = 149

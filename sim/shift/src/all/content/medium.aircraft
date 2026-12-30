@@ -1,0 +1,13 @@
+# A short-haul airliner.
+[aircraft]
+wake = medium
+climb = 13.0, 11.0, 9.0, 3.0     # m/s at sea level, 3,000, 6,000 and 12,000 m
+descent = 8.0, 10.0, 13.0, 13.0
+acceleration = 0.7               # m/s^2
+deceleration = 0.5
+braking = 2.0
+rolling = 2.0
+bank = 25                        # degrees
+least_speed = 120                # kt
+greatest_speed = 340
+approach_speed = 137

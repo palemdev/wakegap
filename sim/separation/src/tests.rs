@@ -2,8 +2,8 @@
 //! beside a second judge in `i128`. Stock Rust runs them too, on the copy from `stock.py --test`.
 
 use crate::{
-    FINAL_APPROACH_LIMIT, Place, RADAR_LIMIT, VERTICAL_LIMIT, WIDE_RADAR_LIMIT, WakeCategory, conflicts, too_close,
-    wake_limit,
+    FINAL_APPROACH_LIMIT, Place, RADAR_LIMIT, VERTICAL_LIMIT, WIDE_RADAR_LIMIT, WakeCategory, conflicts, is_in_wake,
+    is_near, too_close, wake_limit,
 };
 
 const HERE: Place = Place { x: 0, y: 0, altitude: 5_000 };
@@ -213,5 +213,26 @@ fn random_conflicts_agree_with_the_reference() {
             }
         }
         assert!(next == found.len());
+    }
+}
+
+/// ICAO's table, each pair 1 m before its limit, at it and 1 m beyond it, in every direction and whatever the heights.
+#[test]
+fn one_metre_decides_about_every_wake() {
+    use WakeCategory::{Heavy, Light, Medium, Super};
+    let miles = [[0, 0, 0, 0], [5, 0, 0, 0], [6, 5, 4, 0], [8, 7, 5, 0]];
+    for (i, ahead) in [Light, Medium, Heavy, Super].into_iter().enumerate() {
+        for (j, behind) in [Light, Medium, Heavy, Super].into_iter().enumerate() {
+            let edge = miles[i][j] * 1_852;
+            for (x, y) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                for altitude in [5_000, 3_000, i32::MAX] {
+                    let place = |far: i32| at(x * far, y * far, altitude);
+                    assert!(is_in_wake(ahead, behind, HERE, place(edge - 1)) == (edge > 0));
+                    assert!(!is_in_wake(ahead, behind, HERE, place(edge)));
+                    assert!(!is_in_wake(ahead, behind, HERE, place(edge + 1)));
+                    assert!(edge == 0 || is_near(edge as u32, HERE, place(edge - 1)));
+                }
+            }
+        }
     }
 }

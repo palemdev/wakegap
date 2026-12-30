@@ -1,0 +1,13 @@
+# The largest airliner.
+[aircraft]
+wake = super
+climb = 9.0, 8.0, 7.0, 2.0       # m/s at sea level, 3,000, 6,000 and 12,000 m
+descent = 7.0, 9.0, 12.0, 12.0
+acceleration = 0.5               # m/s^2
+deceleration = 0.4
+braking = 1.8
+rolling = 1.5
+bank = 25                        # degrees
+least_speed = 125                # kt
+greatest_speed = 340
+approach_speed = 140

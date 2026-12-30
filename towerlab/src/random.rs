@@ -78,7 +78,7 @@ impl Random {
 
     /// Breaks one part of the state.
     pub fn break_aircraft(&mut self, aircraft: &mut Aircraft) {
-        match self.below(8) {
+        match self.below(10) {
             0 => aircraft.position = self.mad_vector(50_000.0),
             1 => aircraft.heading = self.mad(-10.0, 10.0),
             2 => aircraft.airspeed = self.mad(-50.0, 300.0),
@@ -86,6 +86,8 @@ impl Random {
             4 => aircraft.bank = self.mad(-3.0, 3.0),
             5 => aircraft.phase = Phase::Localiser(self.mad_runway()),
             6 => aircraft.phase = Phase::Ground(self.mad_runway()),
+            7 => aircraft.phase = Phase::TakeOff(self.mad_runway()),
+            8 => aircraft.phase = Phase::ClimbOut(self.mad_runway()),
             _ => aircraft.reached = Some(self.mad(0.0, 6.0)),
         }
     }

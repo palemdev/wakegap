@@ -4,6 +4,9 @@
 
 #[cfg(test)]
 mod tests;
+mod typed;
+
+pub use typed::{read, Called, Mistake, Typed};
 
 use flight::{Flight, Phase, Runway, Targets, Turn};
 use math::wrap_turn;
@@ -35,6 +38,8 @@ pub enum Order {
     Speed { knots: u32 },
     /// Cleared for the ILS approach, and to land.
     Approach,
+    /// Cleared for take-off. The pilot goes as soon as nobody is on the runway or about to land on it.
+    TakeOff,
 }
 
 impl Order {
@@ -46,6 +51,7 @@ impl Order {
                 | (Order::Altitude { .. }, Order::Altitude { .. })
                 | (Order::Speed { .. }, Order::Speed { .. })
                 | (Order::Approach, Order::Approach)
+                | (Order::TakeOff, Order::TakeOff)
         )
     }
 }
@@ -59,6 +65,10 @@ pub enum Refusal {
     TooFast,
     OnGlidePath,
     Landing,
+    /// It is on the ground, so it can't approach.
+    NotFlying,
+    /// It doesn't wait at the runway, so it can't take off.
+    NotWaiting,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,6 +87,10 @@ pub enum Word {
     /// On the localiser.
     Established,
     GoesAround(Reason),
+    /// Waiting at the runway.
+    Ready,
+    /// In the air after its take-off, on the way to this height in feet.
+    Airborne { feet: u32 },
 }
 
 /// What an aircraft was told last, whether the pilot has begun with it or not.
@@ -87,6 +101,8 @@ pub struct Told {
     pub feet: u32,
     pub knots: u32,
     pub is_cleared: bool,
+    /// For take-off.
+    pub is_released: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -102,6 +118,29 @@ pub struct Pilot {
     delay: u64,
     pending: Vec<Pending>,
     is_established: bool,
+    /// Cleared for take-off.
+    is_released: bool,
+    /// Whether it was on its wheels in the last step.
+    was_rolling: bool,
+}
+
+/// What a pilot sees of the runway in use.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Field {
+    pub runway: Runway,
+    /// Nobody else is on it.
+    pub is_free: bool,
+    /// Nobody else is about to land on it either.
+    pub may_enter: bool,
+}
+
+/// Whether an aircraft that hasn't touched down is so near to its runway that nobody may enter it any more.
+pub fn is_about_to_land(phase: &Phase, position: math::Vec3) -> bool {
+    match phase {
+        Phase::GlidePath(runway) => runway.seen(position).0 < LAST_LOOK,
+        Phase::Flare(_) => true,
+        _ => false,
+    }
 }
 
 /// An angle as a whole heading from 1 to 360.
@@ -120,7 +159,7 @@ pub fn knots_of(speed: f64) -> u32 {
 
 impl Pilot {
     pub fn new(delay: u64) -> Pilot {
-        Pilot { delay, pending: Vec::new(), is_established: false }
+        Pilot { delay, pending: Vec::new(), is_established: false, is_released: false, was_rolling: false }
     }
 
     /// Takes in an order at `tick`. One of the same kind that still waits is forgotten.
@@ -142,6 +181,7 @@ impl Pilot {
             feet: feet_of(altitude),
             knots: knots_of(speed),
             is_cleared: approach.is_some(),
+            is_released: self.is_released,
         };
         for pending in &self.pending {
             if refusal(&pending.order, flight).is_some() {
@@ -155,6 +195,7 @@ impl Pilot {
                 Order::Altitude { feet } => told.feet = feet,
                 Order::Speed { knots } => told.knots = knots,
                 Order::Approach => told.is_cleared = true,
+                Order::TakeOff => told.is_released = true,
             }
         }
         told
@@ -162,7 +203,7 @@ impl Pilot {
 
     /// Does what is due at `tick`, goes around if it has to, and adds what is said meanwhile to `words`. Call it once
     /// for each step.
-    pub fn act(&mut self, tick: u64, flight: &mut Flight, runway: &Runway, is_runway_free: bool, words: &mut Vec<Word>) {
+    pub fn act(&mut self, tick: u64, flight: &mut Flight, field: &Field, words: &mut Vec<Word>) {
         let mut waiting = Vec::new();
         for pending in std::mem::take(&mut self.pending) {
             if pending.due > tick {
@@ -172,16 +213,19 @@ impl Pilot {
             match refusal(&pending.order, flight) {
                 Some(refusal) => words.push(Word::Refuses(pending.order, refusal)),
                 None => {
-                    follow(&pending.order, flight, runway);
+                    match pending.order {
+                        Order::TakeOff => self.is_released = true,
+                        _ => follow(&pending.order, flight, &field.runway),
+                    }
                     words.push(Word::Does(pending.order));
                 }
             }
         }
         self.pending = waiting;
 
-        if let Some(reason) = why_around(flight, runway, is_runway_free) {
+        if let Some(reason) = why_around(flight, field) {
             flight.targets = Targets {
-                heading: runway.heading,
+                heading: field.runway.heading,
                 turn: Turn::Shortest,
                 altitude: AROUND_FEET * FOOT,
                 speed: AROUND_KNOTS * KNOT,
@@ -196,6 +240,15 @@ impl Pilot {
             words.push(Word::Established);
         }
         self.is_established = is_established;
+
+        if let (Phase::Holding(runway), true, true) = (flight.aircraft.phase, self.is_released, field.may_enter) {
+            flight.aircraft.phase = Phase::TakeOff(runway);
+        }
+        let is_rolling = matches!(flight.aircraft.phase, Phase::TakeOff(_));
+        if self.was_rolling && !is_rolling {
+            words.push(Word::Airborne { feet: feet_of(flight.targets.altitude) });
+        }
+        self.was_rolling = is_rolling;
     }
 }
 
@@ -205,6 +258,8 @@ fn refusal(order: &Order, flight: &Flight) -> Option<Refusal> {
         return Some(Refusal::Landing);
     }
     match *order {
+        Order::Approach if phase.is_on_ground() => Some(Refusal::NotFlying),
+        Order::TakeOff if !matches!(phase, Phase::Holding(_)) => Some(Refusal::NotWaiting),
         Order::Heading { degrees, .. } if degrees == 0 || degrees > 360 => Some(Refusal::NoSuchHeading),
         Order::Altitude { .. } if matches!(phase, Phase::GlidePath(_)) => Some(Refusal::OnGlidePath),
         Order::Altitude { feet } if feet < LEAST_FEET => Some(Refusal::TooLow),
@@ -227,14 +282,16 @@ fn follow(order: &Order, flight: &mut Flight, runway: &Runway) {
         Order::Altitude { feet } => flight.targets.altitude = feet as f64 * FOOT,
         Order::Speed { knots } => flight.targets.speed = knots as f64 * KNOT,
         Order::Approach => flight.targets.approach = Some(*runway),
+        // The pilot waits with it until the runway is free.
+        Order::TakeOff => {}
     }
 }
 
-fn why_around(flight: &Flight, runway: &Runway, is_runway_free: bool) -> Option<Reason> {
-    let (ahead, _) = runway.seen(flight.aircraft.position);
+fn why_around(flight: &Flight, field: &Field) -> Option<Reason> {
+    let (ahead, _) = field.runway.seen(flight.aircraft.position);
     match flight.aircraft.phase {
         Phase::Localiser(_) if ahead < DECISION => Some(Reason::TooHigh),
-        Phase::GlidePath(_) if ahead < LAST_LOOK && !is_runway_free => Some(Reason::RunwayOccupied),
+        Phase::GlidePath(_) if ahead < LAST_LOOK && !field.is_free => Some(Reason::RunwayOccupied),
         _ => None,
     }
 }

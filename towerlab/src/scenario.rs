@@ -5,6 +5,7 @@ use crate::random::Random;
 use crate::units::{DEGREE, FOOT, KNOT, MINUTE};
 use flight::{true_airspeed, Aircraft, Flight, Runway, Targets, Traffic, Turn};
 use math::vec3;
+use shift::{Shift, SHIFTS};
 
 pub const RUNWAYS: [Runway; 2] = [
     Runway { threshold: vec3_of(-1500.0, -800.0, 430.0), heading: 237.0 * DEGREE },
@@ -96,6 +97,15 @@ pub fn print_hashes() -> bool {
         minute += 1;
         println!("{minute:>2} min  {hash:016x}");
     }
-    println!("shift   {:016x}", crate::shifts::play(false).hash());
+    println!("shift   {:016x}", crate::shifts::trace(&crate::shifts::play(Shift::first(), false)));
+    for number in 0..SHIFTS.len() {
+        match Shift::load(number, 7) {
+            Ok(shift) => println!("shift {number} {:016x}", crate::shifts::trace(&crate::shifts::play(shift, false))),
+            Err(error) => {
+                eprintln!("{error}");
+                return false;
+            }
+        }
+    }
     true
 }

@@ -1,0 +1,20 @@
+[shift]
+name = Heavy and light
+text = Arrivals of every size, and a wind from the west. Mind the wake behind the heavy ones.
+minutes = 30           # in which aircraft come
+arrivals = 18          # an hour
+departures = 0
+
+# How many of each kind there are, compared with the others.
+[traffic]
+light = 2
+medium = 5
+heavy = 3
+super = 0
+
+# The wind near the ground, blended between the rows. Higher up it is stronger.
+[wind]
+columns = minute, from, knots
+0, 260, 8
+20, 280, 14
+40, 300, 16

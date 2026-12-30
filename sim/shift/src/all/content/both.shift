@@ -1,0 +1,20 @@
+[shift]
+name = Both ways
+text = Arrivals and departures share one runway, between two pieces of high ground.
+minutes = 35           # in which aircraft come
+arrivals = 15          # an hour
+departures = 10
+
+# How many of each kind there are, compared with the others.
+[traffic]
+light = 2
+medium = 6
+heavy = 3
+super = 1
+
+# The wind near the ground, blended between the rows. Higher up it is stronger.
+[wind]
+columns = minute, from, knots
+0, 220, 10
+25, 250, 15
+50, 265, 12

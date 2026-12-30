@@ -1,12 +1,13 @@
 //! Wakegap: opens the window, and runs the menu and the shift in it.
 //!
 //!   game SHADERS [OPTION]...             the window
-//!       --go                             begin right in the shift, without the start page
+//!       --shift N                        begin right in this shift, without the start page. 0 is the first one.
+//!       --seed N                         the timetable of that shift. Without it, the clock chooses.
 //!       --fullscreen                     cover the screen
 //!       --name TITLE                     the window's title
 //!       --frames N                       end after N images with a line of numbers, for tests
-//!   game SHADERS --picture FILE [WHAT]   one image as a PPM file, without a window. WHAT is `start`, `shift`, `drag`,
-//!                                        `close`, `paused` or `over`
+//!   game SHADERS --picture FILE [WHAT]   one image as a PPM file, without a window. WHAT is `start`, `shift`, `both`,
+//!                                        `typing`, `drag`, `close`, `paused`, `over` or `report`
 
 mod pages;
 mod pictures;
@@ -16,16 +17,20 @@ use play::Options;
 use std::io::Write;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: game SHADERS [--go] [--fullscreen] [--name TITLE] [--frames N], or game SHADERS --picture FILE [WHAT]";
+const USAGE: &str = "usage: game SHADERS [--shift N] [--seed N] [--fullscreen] [--name TITLE] [--frames N], or game SHADERS --picture FILE [WHAT]";
 
 fn read(words: &[&str]) -> Result<Options, String> {
-    let mut options = Options { title: String::from("Wakegap"), is_shift: false, is_fullscreen: false, count: None };
+    let mut options = Options { title: String::from("Wakegap"), shift: None, seed: None, is_fullscreen: false, count: None };
     let mut rest = words;
     loop {
         rest = match rest {
             [] => return Ok(options),
-            ["--go", rest @ ..] => {
-                options.is_shift = true;
+            ["--shift", number, rest @ ..] => {
+                options.shift = Some(number.parse::<usize>().map_err(|_| format!("{number} isn't the number of a shift"))?);
+                rest
+            }
+            ["--seed", seed, rest @ ..] => {
+                options.seed = Some(seed.parse::<u64>().map_err(|_| format!("{seed} isn't a seed"))?);
                 rest
             }
             ["--fullscreen", rest @ ..] => {

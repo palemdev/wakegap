@@ -21,7 +21,7 @@ PUSH = "found.push((first, second));"
 BUGS = [
     ("too close at exactly the limit on the map", "(north as u128) < square", "(north as u128) <= square"),
     ("too close at exactly 1,000 ft", "abs_diff(other.altitude) < VERT", "abs_diff(other.altitude) <= VERT"),
-    ("near on the map or in height is enough", "is_near && one", "is_near || one"),
+    ("near on the map or in height is enough", "other) && one.altitude", "other) || one.altitude"),
     ("the vertical limit is 1,001 ft", "u32 = 1_000;", "u32 = 1_001;"),
     ("3 NM is a metre short", "u32 = 5_556;", "u32 = 5_555;"),
     ("5 NM is a metre long", "u32 = 9_260;", "u32 = 9_261;"),
@@ -47,6 +47,8 @@ BUGS = [
     ("the wake categories are swapped", "match (ahead, behind)", "match (behind, ahead)"),
     ("Medium and Light are swapped behind a Super", "(WakeCategory::Super, WakeCategory::Medium) => Some(12_964)",
      "(WakeCategory::Super, WakeCategory::Medium) => Some(14_816)"),
+    ("a wake counts only within 1,000 ft", "Some(limit) => is_near(", "Some(limit) => too_close("),
+    ("a pair without a limit is in the wake", "None => false", "None => true"),
     ("Heavy behind Heavy has no limit", "        (WakeCategory::Heavy, WakeCategory::Heavy) => Some(7_408),\n", ""),
 ]
 

@@ -2,11 +2,12 @@
 
 use super::pages;
 use canvas::Sheet;
+use controller::Controller;
 use desk::{Desk, Wish};
 use menu::{Answer, Device, Menu, Page};
-use shift::Shift;
+use shift::{Shift, SECOND, SHIFTS};
 use std::io::Write;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tb_backend::{Backend, Config, Frame};
 use tb_types::{Camera, Event, Headset, Mirror, Quad, Scene, Stroke};
 
@@ -15,11 +16,17 @@ const KEY_F11: u32 = 68;
 const SIZE: (u32, u32) = (1600, 900);
 /// If a picture takes longer than this in seconds, the shift waits for it.
 const LONGEST: f64 = 0.1;
+/// The scripted controller solves every shift with these seeds, from 1 on, as `towerlab shifts` checks.
+const SEEDS: u64 = 20;
+/// It gives up after two hours.
+const LONGEST_SHIFT: u64 = 7200 * SECOND;
 
 pub struct Options {
     pub title: String,
-    /// Begins right in the shift.
-    pub is_shift: bool,
+    /// Begins right in this shift. 0 is the first one, and those of `SHIFTS` come after it.
+    pub shift: Option<usize>,
+    /// For its timetable. Without one, the clock chooses.
+    pub seed: Option<u64>,
     pub is_fullscreen: bool,
     /// Ends after so many images.
     pub count: Option<u64>,
@@ -77,9 +84,20 @@ impl Table {
         self.menu.open(None);
     }
 
-    pub fn begin(&mut self) {
+    /// Begins a shift by its number, with a seed for its timetable.
+    pub fn begin(&mut self, number: usize, seed: u64) {
+        match number.checked_sub(1) {
+            None => self.begin_with(Shift::first()),
+            Some(i) => match Shift::load(i, seed) {
+                Ok(shift) => self.begin_with(shift),
+                Err(message) => self.show(pages::failed(&message)),
+            },
+        }
+    }
+
+    fn begin_with(&mut self, shift: Shift) {
         self.desk.clear();
-        self.shift = Some(Shift::first());
+        self.shift = Some(shift);
         self.page = None;
         self.rest = 0.0;
     }
@@ -116,7 +134,16 @@ impl Table {
     fn answer(&mut self, answers: &[Answer]) {
         for answer in answers {
             match *answer {
-                Answer::Chosen(pages::START) => self.begin(),
+                Answer::Chosen(pages::AGAIN) => {
+                    if let Some(shift) = &self.shift {
+                        self.begin_with(shift.again());
+                    }
+                }
+                Answer::Chosen(pages::OTHERS) => {
+                    self.shift = None;
+                    self.show(pages::start());
+                }
+                Answer::Chosen(id) if id >= pages::SHIFT => self.begin((id - pages::SHIFT) as usize, any_seed()),
                 Answer::Chosen(pages::QUIT) => self.is_open = false,
                 Answer::Chosen(pages::GO_ON) => self.page = None,
                 Answer::Back if self.page.as_ref().is_some_and(|page| page.back.is_some()) => self.page = None,
@@ -145,7 +172,8 @@ impl Table {
         self.obey(&wishes);
         if is_over {
             if let Some(shift) = &self.shift {
-                self.show(pages::over(shift));
+                let page = pages::over(shift, &scripted(shift));
+                self.show(page);
             }
         }
     }
@@ -162,6 +190,24 @@ impl Table {
     }
 }
 
+/// One of those that are known to be solvable, by the clock.
+fn any_seed() -> u64 {
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_nanos() as u64);
+    1 + (nanos / 1000) % SEEDS
+}
+
+/// The same shift, played by the scripted controller. It takes some hundredths of a second.
+fn scripted(shift: &Shift) -> Shift {
+    let (mut shift, mut controller) = (shift.again(), Controller::new());
+    while !shift.is_over() && shift.tick < LONGEST_SHIFT {
+        for (id, order) in controller.think(&shift) {
+            shift.instruct(id, order);
+        }
+        shift.step();
+    }
+    shift
+}
+
 pub fn scene<'a>(camera: &'a Camera, strokes: &'a [Stroke], quads: &'a [Quad]) -> Scene<'a> {
     Scene { camera, draws: &[], lines: &[], strokes, quads, mirror: &Mirror::NONE, mirror_draws: &[], sides: &[], side_draws: &[], headset: &Headset::NONE }
 }
@@ -169,9 +215,13 @@ pub fn scene<'a>(camera: &'a Camera, strokes: &'a [Stroke], quads: &'a [Quad]) -
 pub fn play(shaders: &str, options: &Options) -> Result<(), String> {
     let (mut size, count) = (SIZE, options.count);
     let (mut backend, mut table) = open(Some(options), shaders, size)?;
-    if options.is_shift {
-        table.begin();
+    if let Some(number) = options.shift {
+        if number > SHIFTS.len() {
+            return Err(format!("there is no shift {number}, only 0 to {}", SHIFTS.len()));
+        }
+        table.begin(number, options.seed.unwrap_or_else(any_seed));
     }
+    let mut is_typing = false;
     let camera = Camera::blank(scope::GROUND);
     let mut events = Vec::new();
     let (mut last, mut images, mut is_full) = (Instant::now(), 0, false);
@@ -192,6 +242,11 @@ pub fn play(shaders: &str, options: &Options) -> Result<(), String> {
                 _ => {}
             }
             table.handle(event);
+        }
+        let wants_letters = table.page.is_none() && table.desk.is_typing();
+        if wants_letters != is_typing {
+            is_typing = wants_letters;
+            backend.set_typing(is_typing).map_err(|error| format!("no typing: {error:?}"))?;
         }
         let now = Instant::now();
         table.pass(now.duration_since(last).as_secs_f64());

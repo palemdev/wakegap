@@ -6,7 +6,7 @@
 #                                 build, prove and install, such as "First Shift": "Wakegap Test First Shift". At most
 #                                 two words. It takes the place of an older one of that name, and leaves others alone.
 #                                 The app starts with these options of the game, so that it opens right in what is to be
-#                                 tested: -- --go. It draws a few images with them out of sight first.
+#                                 tested: -- --shift 2. It draws a few images with them out of sight first.
 #   tools/install-test --remove WORDS
 #
 # It is a copy, so later work in the repository doesn't change it. It opens no window. The version is in the window's

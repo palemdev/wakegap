@@ -10,11 +10,13 @@ mkdir -p target
 # These don't depend on each other, so they run side by side.
 python3 tools/verdict.py --no-build >target/verdict.txt 2>&1 & verdict=$!
 bazel-bin/towerlab/towerlab checks >target/flight.txt 2>&1 & flight=$!
+bazel-bin/towerlab/towerlab shifts >target/shifts.txt 2>&1 & shifts=$!
 bazel-bin/towerlab/towerlab shift >target/shift.txt 2>&1 & shift=$!
+bazel-bin/towerlab/towerlab speed >target/speed.txt 2>&1 & speed=$!
 sim/stock.sh >target/stock.txt 2>&1 & stock=$!
 python3 sim/separation/stock.py --test >target/judge.txt 2>&1 & judge=$!
 failed=0
-for name in verdict flight shift stock judge; do
+for name in verdict flight shift shifts speed stock judge; do
     if wait "${!name}"; then
         echo "$name: passed"
     else
@@ -28,10 +30,10 @@ done
 SDL_AUDIO_DRIVER=dummy timeout 100 tools/offscreen --beside bash -c '
     set -e
     pictures=()
-    for what in start shift drag close paused over; do
+    for what in start shift both typing drag close paused over report; do
         bazel-bin/game/game bazel-bin/backend/shaders --picture target/$what.ppm $what & pictures+=($!)
     done
     for picture in "${pictures[@]}"; do wait "$picture"; done
     bazel-bin/game/game bazel-bin/backend/shaders --frames 60
-    bazel-bin/game/game bazel-bin/backend/shaders --go --fullscreen --frames 300'
+    bazel-bin/game/game bazel-bin/backend/shaders --shift 2 --fullscreen --frames 300'
 echo "check: all passed"

@@ -1,14 +1,18 @@
 //! Whole shifts, played by the scripted controller.
 
+use crate::report::Report;
 use controller::Controller;
-use shift::{Shift, Voice, SECOND};
+use shift::{Kind, Shift, Voice, SECOND, SHIFTS};
+use std::time::Instant;
 
 /// Two hours, after which something is wrong.
 const LONGEST: u64 = 7200 * SECOND;
+/// Each shift that comes with the game is played with so many seeds.
+pub const SEEDS: u64 = 20;
 
-/// The first shift up to its end. With `is_loud`, it prints what is said and which aircraft come too close.
-pub fn play(is_loud: bool) -> Shift {
-    let (mut shift, mut controller) = (Shift::first(), Controller::new());
+/// A shift up to its end. With `is_loud`, it prints what is said and what goes wrong.
+pub fn play(mut shift: Shift, is_loud: bool) -> Shift {
+    let mut controller = Controller::new();
     let (mut said, mut incidents) = (0, 0);
     while !shift.is_over() && shift.tick < LONGEST {
         for (id, order) in controller.think(&shift) {
@@ -28,25 +32,116 @@ pub fn play(is_loud: bool) -> Shift {
             said += 1;
         }
         while incidents < shift.incidents.len() {
-            let (one, other) = shift.incidents[incidents].calls;
-            println!("{:>5} s  TOO CLOSE: {}{} and {}{}", shift.tick / SECOND, one.code, one.number, other.code, other.number);
+            println!("{:>5} s  {}", shift.tick / SECOND, incident(&shift, incidents));
+            for craft in &shift.craft {
+                let (ahead, right) = shift.airport.runway.seen(craft.flight.aircraft.position);
+                println!(
+                    "           {}{:<4} {:>6.1} NM ahead {:>6.1} NM right, {:?}, {:?}",
+                    craft.call.code,
+                    craft.call.number,
+                    ahead / 1852.0,
+                    right / 1852.0,
+                    craft.flight.performance.wake,
+                    craft.told()
+                );
+            }
             incidents += 1;
         }
     }
     shift
 }
 
-/// Whether all landed and nobody came too close.
-pub fn run() -> bool {
-    let shift = play(true);
+fn incident(shift: &Shift, i: usize) -> String {
+    let incident = &shift.incidents[i];
+    let (one, other) = incident.calls;
+    let what = match incident.kind {
+        Kind::Near => "TOO CLOSE",
+        Kind::Wake => "IN THE WAKE",
+        Kind::Ground => "TOO LOW",
+    };
+    format!("{what} at {} s: {}{} and {}{}", incident.from / SECOND, one.code, one.number, other.code, other.number)
+}
+
+/// The scripted controller's orders again, given at the same ticks while the time runs at another speed, as in the game's
+/// loop: pictures 60 times a second, and as many steps for each as fit.
+fn at_pace(played: &Shift, pace: u32) -> Shift {
+    let (mut shift, mut rest, mut next) = (played.again(), 0.0, 0);
+    while shift.tick < played.tick {
+        rest += pace as f64 / 60.0;
+        while rest >= flight::STEP && shift.tick < played.tick {
+            rest -= flight::STEP;
+            while next < played.orders.len() && played.orders[next].0 <= shift.tick {
+                let (_, id, order) = played.orders[next];
+                shift.instruct(id, order);
+                next += 1;
+            }
+            shift.step();
+        }
+    }
+    shift
+}
+
+/// All that a shift went through: the hashes of each minute, made into one.
+pub fn trace(played: &Shift) -> u64 {
+    let mut value = 0u64;
+    for minute in 1..=played.tick / (60 * SECOND) {
+        value = value.rotate_left(7) ^ played.before(minute * 60 * SECOND).hash();
+    }
+    value
+}
+
+fn is_solved(shift: &Shift) -> bool {
+    shift.is_over() && shift.incidents.is_empty() && shift.lost == 0
+}
+
+fn sum_up(shift: &Shift) {
     println!(
-        "{} s: {} of {} landed, {} too close, {} gone around, {} lost",
+        "{} s: {} landed and {} departed of {}, {} incidents, {} gone around, {} lost, {} s of delay",
         shift.tick / SECOND,
         shift.landed,
+        shift.departed,
         shift.planned(),
         shift.incidents.len(),
         shift.gone_around,
-        shift.lost
+        shift.lost,
+        shift.mean_delay()
     );
-    shift.landed as usize == shift.planned() && shift.incidents.is_empty()
+}
+
+/// The first shift, with all that is said, or one of the others with a seed.
+pub fn run(which: Option<(usize, u64)>) -> Result<bool, String> {
+    let shift = match which {
+        Some((number, seed)) => Shift::load(number, seed)?,
+        None => Shift::first(),
+    };
+    let shift = play(shift, true);
+    sum_up(&shift);
+    Ok(is_solved(&shift))
+}
+
+/// Every shift that comes with the game, with every seed.
+pub fn run_all() -> Result<bool, String> {
+    let mut report = Report::new();
+    let start = Instant::now();
+    for number in 0..SHIFTS.len() {
+        for seed in 1..=SEEDS {
+            let shift = play(Shift::load(number, seed)?, false);
+            let wrong = shift.incidents.len() as u32 + shift.lost;
+            let value = format!("{wrong} wrong, {} around, {} s delay", shift.gone_around, shift.mean_delay());
+            report.holds(&format!("shift {number}, seed {seed}, {} aircraft", shift.planned()), is_solved(&shift), &value, "0 wrong");
+            for i in 0..shift.incidents.len() {
+                println!("      {}", incident(&shift, i));
+            }
+        }
+    }
+    for pace in [1, 2, 4, 8] {
+        let played = play(Shift::load(SHIFTS.len() - 1, 1)?, false);
+        // Not only the end, when nobody is left, but all that was said and done with its ticks, and the sky on the way.
+        let again = at_pace(&played, pace);
+        let half = played.before(played.tick / 2);
+        let is_same = again == played && at_pace(&half, pace) == half && !half.craft.is_empty();
+        report.holds(&format!("the same shift at {pace}x"), is_same, &format!("{:016x}", at_pace(&half, pace).hash()), &format!("{:016x}", half.hash()));
+    }
+    println!("{:.1} s", start.elapsed().as_secs_f64());
+    Ok(report.finish())
 }

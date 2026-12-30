@@ -191,10 +191,12 @@ fn any_events_and_sizes_are_fine() {
     for _ in 0..3000 {
         let at = if next(3) == 0 { player.aircraft() } else { [next(4000) as i32 - 1000, next(2000) as i32 - 500] };
         let down = next(2) == 0;
-        let event = match next(8) {
+        let event = match next(10) {
             0 => Event::Resized { width: next(4000) as u32, height: next(3000) as u32 },
             1 => Event::MouseWheel { x: 0.0, y: [f32::NAN, f32::INFINITY, 1.0, -1.0, 0.1, -1e30][next(6) as usize] },
             2 => Event::Key { scancode: next(60) as u32, down },
+            8 => Event::Typed(char::from(next(256) as u8)),
+            9 => key([KEY_ENTER, KEY_BACKSPACE, KEY_ESCAPE][next(3) as usize]),
             3 | 4 => Event::MouseMove { x: 0.0, y: 0.0, at },
             _ => Event::MouseButton { button: next(4) as u32, down, at },
         };
@@ -225,4 +227,86 @@ fn calls_sound_like_calls() {
     assert!(said(Voice::Controller(Order::Altitude { feet: 4000 })) == "Möwe 308, descend to 4,000 ft.");
     assert!(said(Voice::Controller(Order::Heading { degrees: 5, turn: Turn::Left })) == "Möwe 308, turn left heading 005.");
     assert!(said(Voice::Pilot(Word::Does(Order::Approach))) == "Cleared ILS 24, Möwe 308.");
+}
+
+fn key(scancode: u32) -> Event {
+    Event::Key { scancode, down: true }
+}
+
+impl Player {
+    fn write(&mut self, text: &str) -> Vec<Wish> {
+        let mut wishes = self.send(key(KEY_ENTER));
+        for letter in text.chars() {
+            wishes.extend(self.send(Event::Typed(letter)));
+        }
+        wishes.extend(self.send(key(KEY_ENTER)));
+        wishes
+    }
+}
+
+#[test]
+fn orders_are_typed_on_a_line() {
+    let mut player = Player::new(SIZE);
+    assert!(!player.desk.is_typing() && player.send(Event::Typed('x')).is_empty());
+    let wanted = [Wish::Say(0, Order::Heading { degrees: 270, turn: Turn::Left }), Wish::Say(0, Order::Altitude { feet: 4000 })];
+    for text in ["MWE308 L270 A40", "mwe 308 l270 a4000", "308 L270 A40", "L270 A40"] {
+        // The last one goes to whoever was chosen by those before.
+        assert!(player.write(text) == wanted && !player.desk.is_typing() && player.desk.chosen == Some(0));
+    }
+    // Keys are letters here, and don't stop the time or clear anybody.
+    player.send(key(KEY_ENTER));
+    assert!(player.send(key(KEY_SPACE)).is_empty() && player.send(key(KEY_I)).is_empty() && player.desk.pace() == 1);
+    player.send(key(KEY_ESCAPE));
+    assert!(!player.desk.is_typing());
+}
+
+#[test]
+fn a_mistake_in_a_line_stays_there_to_be_put_right() {
+    let mut player = Player::new(SIZE);
+    for text in ["XYZ9 L270", "MWE308", "MWE308 L27X", "S180"] {
+        assert!(player.write(text).is_empty() && player.desk.line.as_ref().unwrap().mistake.is_some());
+        player.look();
+        player.send(key(KEY_ESCAPE));
+    }
+    player.write("MWE308 S18X");
+    player.send(key(KEY_BACKSPACE));
+    player.send(Event::Typed('0'));
+    assert!(player.send(key(KEY_ENTER)) == [Wish::Say(0, Order::Speed { knots: 180 })]);
+    // An empty line just closes, and a long one stops.
+    assert!(player.write("  ").is_empty() && !player.desk.is_typing());
+    player.write(&"9".repeat(500));
+    assert!(player.desk.line.as_ref().unwrap().text.chars().count() == 40);
+}
+
+#[test]
+fn a_departure_is_cleared_with_a_key_or_the_panel() {
+    let mut player = Player { desk: Desk::new(Texture(1), SIZE), shift: Shift::load(1, 1).unwrap(), sheet: Sheet::new() };
+    while !player.shift.craft.iter().any(|craft| craft.is_waiting()) {
+        player.shift.step();
+    }
+    player.look();
+    let id = player.shift.craft.iter().find(|craft| craft.is_waiting()).unwrap().id;
+    // It waits beside the runway, so only the list has it.
+    assert!(player.desk.pixel_of(id).is_none());
+    let at = player.button(Press::Choose(id));
+    player.click(at, true);
+    player.look();
+    assert!(player.send(key(KEY_I)).is_empty());
+    let at = player.button(Press::Release(id));
+    assert!(player.click(at, true) == [Wish::Say(id, Order::TakeOff)]);
+    assert!(player.send(key(KEY_T)) == [Wish::Say(id, Order::TakeOff)]);
+    player.shift.instruct(id, Order::TakeOff);
+    assert!(player.send(key(KEY_T)).is_empty());
+}
+
+#[test]
+fn a_long_list_still_fits() {
+    let mut player = Player { desk: Desk::new(Texture(1), SIZE), shift: Shift::load(1, 1).unwrap(), sheet: Sheet::new() };
+    // Nobody is told anything, so departures pile up.
+    for _ in 0..1800 * SECOND {
+        player.shift.step();
+    }
+    player.look();
+    let strips = player.desk.buttons.iter().filter(|(_, press)| matches!(press, Press::Choose(_))).count();
+    assert!(strips == player.shift.craft.len().min(13));
 }

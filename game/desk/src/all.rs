@@ -6,6 +6,7 @@
 mod panel;
 mod radar;
 mod radio;
+mod typing;
 #[cfg(test)]
 mod tests;
 
@@ -16,16 +17,20 @@ use scope::View;
 use shift::{Id, Shift};
 use tb_types::{Event, Quad, Stroke, Texture};
 
-pub use radio::phrase;
+pub use radio::{phrase, trouble};
 
 use radar::Radar;
 
 /// SDL's numbers of keys.
 const KEY_I: u32 = 12;
+const KEY_T: u32 = 23;
 const KEY_1: u32 = 30;
 const KEY_4: u32 = 33;
+const KEY_ENTER: u32 = 40;
 const KEY_ESCAPE: u32 = 41;
+const KEY_BACKSPACE: u32 = 42;
 const KEY_SPACE: u32 = 44;
+const KEY_OTHER_ENTER: u32 = 88;
 const LEFT: u32 = 1;
 const RIGHT: u32 = 3;
 
@@ -88,6 +93,7 @@ enum Press {
     Choose(Id),
     Turn(Id, Dial, i32),
     Clear(Id),
+    Release(Id),
     Pause,
     Pace(u32),
 }
@@ -98,6 +104,7 @@ struct Learnt {
     heading: bool,
     height: bool,
     approach: bool,
+    take_off: bool,
 }
 
 pub struct Desk {
@@ -109,6 +116,8 @@ pub struct Desk {
     chosen: Option<Id>,
     drag: Option<Drag>,
     dialled: Option<Dialled>,
+    /// The orders that are being typed.
+    line: Option<typing::Line>,
     pace: u32,
     is_paused: bool,
     learnt: Learnt,
@@ -129,6 +138,7 @@ impl Desk {
             chosen: None,
             drag: None,
             dialled: None,
+            line: None,
             pace: 1,
             is_paused: false,
             learnt: Learnt::default(),
@@ -223,6 +233,8 @@ impl Desk {
                 self.dialled = None;
             }
             Event::MouseWheel { y, .. } => self.wheel(y as f64, shift, wishes),
+            Event::Typed(letter) => self.type_letter(letter),
+            Event::Key { scancode, down: true } if self.line.is_some() => self.typing_key(scancode, shift, wishes),
             Event::Key { scancode, down: true } => self.key(scancode, shift, wishes),
             Event::Focus(false) | Event::Minimised(true) => self.drag = None,
             Event::Resized { width, height } => self.resize((width, height)),
@@ -237,6 +249,7 @@ impl Desk {
                 Some(Press::Choose(id)) => self.chosen = Some(id),
                 Some(Press::Turn(id, dial, steps)) => self.turn(id, dial, steps, shift, wishes),
                 Some(Press::Clear(id)) => self.clear_approach(id, shift, wishes),
+                Some(Press::Release(id)) => self.clear_take_off(id, shift, wishes),
                 Some(Press::Pause) => self.is_paused = !self.is_paused,
                 Some(Press::Pace(pace)) => {
                     self.pace = pace;
@@ -258,6 +271,10 @@ impl Desk {
                 wishes.push(Wish::Menu);
             }
             KEY_SPACE => self.is_paused = !self.is_paused,
+            KEY_ENTER | KEY_OTHER_ENTER => {
+                self.drag = None;
+                self.line = Some(typing::Line::default());
+            }
             KEY_1..=KEY_4 => {
                 self.pace = 1 << (scancode - KEY_1);
                 self.is_paused = false;
@@ -265,6 +282,11 @@ impl Desk {
             KEY_I => {
                 if let Some(id) = self.chosen {
                     self.clear_approach(id, shift, wishes);
+                }
+            }
+            KEY_T => {
+                if let Some(id) = self.chosen {
+                    self.clear_take_off(id, shift, wishes);
                 }
             }
             _ => {}
@@ -306,10 +328,18 @@ impl Desk {
     }
 
     fn clear_approach(&mut self, id: Id, shift: &Shift, wishes: &mut Vec<Wish>) {
-        if shift.find(id).is_some_and(|craft| !craft.told().is_cleared) {
+        if shift.find(id).is_some_and(|craft| !craft.told().is_cleared && !craft.is_on_ground()) {
             self.flush(wishes);
             self.learnt.approach = true;
             wishes.push(Wish::Say(id, Order::Approach));
+        }
+    }
+
+    fn clear_take_off(&mut self, id: Id, shift: &Shift, wishes: &mut Vec<Wish>) {
+        if shift.find(id).is_some_and(|craft| craft.is_waiting() && !craft.told().is_released) {
+            self.flush(wishes);
+            self.learnt.take_off = true;
+            wishes.push(Wish::Say(id, Order::TakeOff));
         }
     }
 

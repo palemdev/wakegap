@@ -16,10 +16,14 @@ from std.Path use ◌≡◌
 abbrev pub distance : ℤ → ℤ → ℕ
 distance m n = magnitude (m -ℤ n)
 
--- The distance on the map is below the limit, by Pythagoras, and the height between them is below 1,000 ft.
+-- The distance on the map is below the limit, by Pythagoras.
+abbrev pub Near : (limit : ℕ) → Place → Place → Type 0
+Near limit one other = distance one.x other.x ^ 2 + distance one.y other.y ^ 2 < limit ^ 2
+
+-- The height between them is below 1,000 ft too.
 abbrev pub TooClose : (limit : ℕ) → Place → Place → Type 0
 TooClose limit one other =
-    (distance one.x other.x ^ 2 + distance one.y other.y ^ 2 < limit ^ 2)
+    Near limit one other
     × (distance one.altitude other.altitude < 1000)
 
 -- ---- Nautical miles
@@ -46,6 +50,9 @@ wake_limit Medium Heavy = None
 wake_limit Medium Medium = None
 wake_limit Medium Light = Some (miles 5)
 wake_limit Light _ = None
+
+abbrev pub InWake : (ahead behind : WakeCategory) → Place → Place → Type 0
+InWake ahead behind one other = (limit : ℕ) × (wake_limit ahead behind ≡ Some limit) × Near limit one other
 
 -- ---- All aircraft
 

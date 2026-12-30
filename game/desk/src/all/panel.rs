@@ -5,8 +5,8 @@ use super::{scale_of, value_of, Desk, Dial, Dialled, Press};
 use canvas::{faded, wrapped, Align, Area, Canvas, Colour, Grid, Sheet, INK, QUIET};
 use flight::{Phase, WakeCategory};
 use pilot::MILE;
-use scope::{Scope, CHOSEN, PLAIN, WARNING};
-use shift::{Craft, Shift, Voice, SECOND};
+use scope::{Scope, CHOSEN, DEPARTURE, PLAIN, WARNING};
+use shift::{spoken, Craft, Shift, Voice, SECOND};
 use tb_types::{Quad, Stroke};
 
 /// In units of the design, as all lengths here.
@@ -17,7 +17,11 @@ const STRIPS: f64 = 158.0;
 const STRIP: f64 = 46.0;
 /// As many as fit above the orders.
 const MOST_STRIPS: usize = 8;
-const ORDERS: f64 = STRIPS + STRIP * MOST_STRIPS as f64 + 16.0;
+const STRIPS_HEIGHT: f64 = STRIP * MOST_STRIPS as f64;
+/// If there are more, all take one line instead of two.
+const LOW_STRIP: f64 = 28.0;
+const MOST_LOW_STRIPS: usize = 13;
+const ORDERS: f64 = STRIPS + STRIPS_HEIGHT + 16.0;
 const RADIO: f64 = ORDERS + 216.0;
 const LINE: f64 = 20.0;
 const BOTTOM: f64 = 1064.0;
@@ -79,9 +83,15 @@ impl Desk {
             let place = [x + 84.0 + 48.0 * i as f64, 16.0, 44.0, 30.0];
             panel.button(place, &format!("{pace}x"), Press::Pace(pace), !self.is_paused && self.pace == pace);
         }
-        panel.text(EDGE, 82.0, Align::Left, 12.0, &format!("Landed {} of {}", shift.landed, shift.planned()), INK);
-        let close = shift.incidents.len();
-        panel.text(EDGE + 170.0, 82.0, Align::Left, 12.0, &format!("Too close {close}"), if close > 0 { WARNING } else { INK });
+        let departures = shift.planned_departures();
+        let mut done = format!("Landed {} of {}", shift.landed, shift.planned() - departures);
+        if departures > 0 {
+            done = format!("{done}   Out {} of {departures}", shift.departed);
+        }
+        panel.text(EDGE, 82.0, Align::Left, 12.0, &done, INK);
+        let wrong = shift.incidents.len();
+        let colour = if wrong > 0 { WARNING } else { INK };
+        panel.text(EDGE + INNER, 82.0, Align::Right, 12.0, &format!("Mistakes {wrong}"), colour);
         let mut more = String::new();
         if shift.gone_around > 0 {
             more = format!("Gone around {}", shift.gone_around);
@@ -90,27 +100,40 @@ impl Desk {
             more = format!("{more}{}Left the airspace {}", if more.is_empty() { "" } else { "   " }, shift.lost);
         }
         panel.text(EDGE, 108.0, Align::Left, 12.0, &more, WARNING);
-        panel.text(EDGE, STRIPS - 10.0, Align::Left, 10.0, &format!("Arrivals, runway {}", shift.airport.runway_name), QUIET);
+        panel.text(EDGE, STRIPS - 10.0, Align::Left, 10.0, &format!("Runway {}", shift.airport.runway_name), QUIET);
+        let (degrees, knots) = spoken(shift.ground_wind);
+        let wind = if knots == 0 { String::from("No wind") } else { format!("Wind from {:03}, {knots} kt", ((degrees + 5) / 10 * 10).max(10)) };
+        panel.text(EDGE + INNER, STRIPS - 10.0, Align::Right, 10.0, &wind, QUIET);
     }
 
     fn draw_strips(&self, shift: &Shift, panel: &mut Panel<'_, '_>) {
-        for (i, craft) in shift.craft.iter().take(MOST_STRIPS).enumerate() {
-            let y = STRIPS + STRIP * i as f64;
+        let is_low = shift.craft.len() > MOST_STRIPS;
+        let (step, most) = if is_low { (LOW_STRIP, MOST_LOW_STRIPS) } else { (STRIP, MOST_STRIPS) };
+        for (i, craft) in shift.craft.iter().take(most).enumerate() {
+            let y = STRIPS + step * i as f64;
             let (is_chosen, is_close) = (self.chosen == Some(craft.id), shift.is_too_close(craft.id));
-            let place = panel.grid.area(EDGE, y, INNER, STRIP - 4.0);
+            let place = panel.grid.area(EDGE, y, INNER, step - 4.0);
             let is_near = super::has(&place, self.pointer);
             panel.canvas.fill(place, if is_chosen || is_near { RAISED_MORE } else { RAISED });
-            let colour = if is_close { WARNING } else if is_chosen { CHOSEN } else { PLAIN };
-            let mark = panel.grid.area(EDGE, y, 3.0, STRIP - 4.0);
+            let colour = if is_close { WARNING } else if is_chosen { CHOSEN } else if craft.gate.is_some() { DEPARTURE } else { PLAIN };
+            let mark = panel.grid.area(EDGE, y, 3.0, step - 4.0);
             panel.canvas.fill(mark, colour);
             let name = format!("{}{}", craft.call.code, craft.call.number);
             panel.text(EDGE + 12.0, y + 18.0, Align::Left, 11.5, &name, colour);
             panel.text(EDGE + 104.0, y + 18.0, Align::Left, 10.0, wake_letter(craft), QUIET);
             let aircraft = &craft.flight.aircraft;
             let from = aircraft.position - shift.airport.runway.threshold;
-            let miles = format!("{:.0} NM", from.x.hypot(from.y) / MILE);
-            panel.text(EDGE + INNER - 10.0, y + 18.0, Align::Right, 10.0, &miles, QUIET);
-            panel.text(EDGE + 12.0, y + 35.0, Align::Left, 10.0, &state_of(craft), INK);
+            let miles = if craft.is_on_ground() { String::new() } else { format!("{:.0} NM", from.x.hypot(from.y) / MILE) };
+            if is_low {
+                panel.text(EDGE + 160.0, y + 17.0, Align::Left, 9.0, &state_of(shift, craft, true), INK);
+            } else {
+                let gate = craft.gate.and_then(|gate| shift.airport.gates.get(gate));
+                if let Some(gate) = gate {
+                    panel.text(EDGE + 170.0, y + 18.0, Align::Left, 10.0, &format!("Out by {}", gate.name), DEPARTURE);
+                }
+                panel.text(EDGE + INNER - 10.0, y + 18.0, Align::Right, 10.0, &miles, QUIET);
+                panel.text(EDGE + 12.0, y + 35.0, Align::Left, 10.0, &state_of(shift, craft, false), INK);
+            }
             panel.buttons.push((place, Press::Choose(craft.id)));
         }
     }
@@ -141,7 +164,14 @@ impl Desk {
             panel.button([EDGE + 304.0, y, 74.0, 34.0], more, Press::Turn(craft.id, *dial, 1), false);
         }
         let place = [EDGE, ORDERS + 148.0, INNER, 38.0];
-        if told.is_cleared {
+        if craft.is_waiting() {
+            if told.is_released {
+                panel.text(EDGE, ORDERS + 172.0, Align::Left, 12.0, "Cleared for take-off", PLAIN);
+            } else {
+                panel.button(place, "Clear for take-off  (T)", Press::Release(craft.id), false);
+            }
+        } else if craft.is_on_ground() {
+        } else if told.is_cleared {
             let text = format!("Cleared for the ILS {}", shift.airport.runway_name);
             panel.text(EDGE, ORDERS + 172.0, Align::Left, 12.0, &text, PLAIN);
         } else {
@@ -159,7 +189,7 @@ fn draw_radio(shift: &Shift, panel: &mut Panel<'_, '_>) {
     let mut y = bottom;
     for (i, said) in shift.said.iter().rev().enumerate() {
         let colour = if matches!(said.voice, Voice::Controller(_)) { CHOSEN } else { PLAIN };
-        let text = phrase(said, shift.airport.runway_name);
+        let text = phrase(said, &shift.airport.runway_name);
         let lines = wrapped(panel.canvas, &text, panel.grid.scale * 11.0, panel.grid.scale * INNER, 3);
         let top = y - LINE * (lines.len() as f64 - 1.0);
         if top < RADIO + 34.0 {
@@ -181,16 +211,25 @@ fn wake_letter(craft: &Craft) -> &'static str {
     }
 }
 
-fn state_of(craft: &Craft) -> String {
+/// What it does now. A short one goes on the same line as its name.
+fn state_of(shift: &Shift, craft: &Craft, is_short: bool) -> String {
     let told = craft.told();
     match craft.flight.aircraft.phase {
         Phase::Ground(_) => String::from("On the runway"),
         Phase::Flare(_) => String::from("Landing"),
+        Phase::Holding(_) => {
+            let wait = shift.wake_wait(craft);
+            let what = if told.is_released { "Cleared for take-off" } else { "Ready to take off" };
+            if wait > 0 { format!("{what}, wake {}:{:02}", wait / 60, wait % 60) } else { String::from(what) }
+        }
+        Phase::TakeOff(_) => String::from("Taking off"),
         Phase::GlidePath(_) => format!("On the ILS, {} kt", told.knots),
+        Phase::Localiser(_) if is_short => format!("Localiser, {} ft, {} kt", thousands(told.feet), told.knots),
         Phase::Localiser(_) => format!("On the localiser, {} ft, {} kt", thousands(told.feet), told.knots),
-        Phase::Free => {
+        Phase::Free | Phase::ClimbOut(_) => {
             let ils = if told.is_cleared { ", ILS" } else { "" };
-            format!("Heading {:03}, {} ft, {} kt{ils}", told.degrees, thousands(told.feet), told.knots)
+            let heading = if is_short { "" } else { "Heading " };
+            format!("{heading}{:03}, {} ft, {} kt{ils}", told.degrees, thousands(told.feet), told.knots)
         }
     }
 }

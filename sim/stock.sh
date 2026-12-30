@@ -12,7 +12,7 @@ cd "$(dirname "$0")/.."
 # The judge without its contracts, which stock Rust doesn't know.
 python3 sim/separation/stock.py "$out/separation/src"
 # From the lowest crate up, each with its folder. Each may use all those before it.
-crates=(elementary:sim/elementary math:sim/math flight:sim/flight pilot:sim/pilot separation:$out/separation
+crates=(elementary:sim/elementary math:sim/math tb_text:text flight:sim/flight pilot:sim/pilot separation:$out/separation
     shift:sim/shift controller:sim/controller)
 programs=(towerlab:towerlab)
 

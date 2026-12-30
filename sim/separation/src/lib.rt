@@ -47,6 +47,29 @@ fn square(number: u32) -> u64
     number as u64 * number as u64
 }
 
+/// Whether two aircraft are nearer than `limit` metres on the map, whatever their heights. At exactly the limit they
+/// aren't.
+#[total]
+pub fn is_near(limit: u32, one: Place, other: Place) -> bool
+    ensures exact { result ≡ true ↔ specs.Near limit one other }
+{
+    let east = square(one.x.abs_diff(other.x));
+    let north = square(one.y.abs_diff(other.y));
+    east as u128 + (north as u128) < square(limit) as u128
+}
+
+/// Whether an aircraft is nearer behind another one than its wake allows, if it is behind it at all, which the caller
+/// has to know. At exactly the limit it isn't.
+#[total]
+pub fn is_in_wake(ahead: WakeCategory, behind: WakeCategory, one: Place, other: Place) -> bool
+    ensures exact { result ≡ true ↔ specs.InWake ahead behind one other }
+{
+    match wake_limit(ahead, behind) {
+        Some(limit) => is_near(limit, one, other),
+        None => false,
+    }
+}
+
 /// Whether two aircraft are nearer than `limit` metres on the map and also nearer than 1,000 ft in height. At exactly
 /// either limit they aren't too close.
 #[total]
@@ -54,10 +77,7 @@ pub fn too_close(limit: u32, one: Place, other: Place) -> bool
     ensures exact { result ≡ true ↔ specs.TooClose limit one other }
     ensures symmetric { result ≡ true ↔ specs.TooClose limit other one }
 {
-    let east = square(one.x.abs_diff(other.x));
-    let north = square(one.y.abs_diff(other.y));
-    let is_near = east as u128 + (north as u128) < square(limit) as u128;
-    is_near && one.altitude.abs_diff(other.altitude) < VERTICAL_LIMIT
+    is_near(limit, one, other) && one.altitude.abs_diff(other.altitude) < VERTICAL_LIMIT
 }
 
 /// The least distance in metres behind an aircraft because of its wake, by ICAO Doc 4444, 8.7.3.5. `None` if its wake

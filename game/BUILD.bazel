@@ -8,6 +8,7 @@ _DEPS = [
     "//game/scope",
     "//sim/controller",
     "//sim/flight",
+    "//sim/pilot",
     "//sim/shift",
     "//types:tb_types",
     "@rattle//library/std",

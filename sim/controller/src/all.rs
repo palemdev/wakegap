@@ -1,26 +1,54 @@
-//! A controller that needs no player. It shows that a shift can be solved, and nothing more: it is no example of style.
+//! A controller that needs no player. It shows that a shift can be solved, and gives the player a result to beat. It is
+//! no example of style.
 //!
-//! Each aircraft flies away from the runway beside the final approach, 6 NM to its side, until the gap behind the one
-//! before is large enough. Then it turns in, and gets its approach. The one with the shortest way left goes first.
+//! **Arrivals** wait in a stack on their side of the final approach, each 1,000 ft above the one before, on a racetrack
+//! beside the final. The lowest one leaves it once its way in takes so much longer than that of the one before that the
+//! wake and the radar both have their distance when that one lands. If somebody waits to take off, it leaves room for that.
+//!
+//! **Departures** go one at a time, when the wake is gone, the one before is far enough away, and the next arrival leaves
+//! enough time. In the air they turn to their gates and climb.
+//!
+//! Distances here are in miles, `ahead` of the threshold and to the `right` of the final looking at the runway.
+
+mod times;
+#[cfg(test)]
+mod tests;
 
 use flight::{Phase, Turn};
 use math::wrap_turn;
 use pilot::{degrees_of, Order, DEGREE, FOOT, MILE};
-use shift::{Craft, Id, Shift, SECOND};
+use shift::{miles_behind, Craft, Id, Shift, SECOND};
+use times::{left, needed_gap, needed_for_take_off, seconds_in, seconds_to_vacate};
 
-/// From the final approach to where they wait, in miles.
-const BESIDE: f64 = 6.0;
-/// How far ahead of itself an aircraft aims on that line.
+/// The racetrack: outwards at one distance beside the final and back at another, between two distances from the runway.
+const OUT: f64 = 7.0;
+const BACK: f64 = 11.0;
+const NEAR_END: f64 = 10.0;
+const FAR_END: f64 = 17.0;
+/// How far ahead of itself an aircraft aims on these lines.
 const AIM: f64 = 4.0;
-/// On final, in miles before the threshold, and how much further than the one before its way has to be.
-const LEAST_FINAL: f64 = 11.0;
-const GAP: f64 = 5.5;
+/// The lowest place of the stack and the step to the next one.
+const LOWEST: u32 = 5_000;
+const STEP: u32 = 1_000;
+/// Turning in from here on leads to the glide path from below. Further out than this nobody turns in.
+const LEAST_AHEAD: f64 = 12.0;
+const LEAST_AHEAD_BACK: f64 = 15.5;
+const MOST_LEFT: f64 = 32.0;
 /// Turning onto the final approach begins here.
 const CLOSE_IN: f64 = 2.6;
+/// How much height it can lose in a mile, in feet, and how many miles before the runway it has to be down at 3,000 ft.
+const LOSES: f64 = 300.0;
+const DOWN: f64 = 10.0;
+/// Others on the same side that are further away than this in miles don't matter for the height.
+const FAR: f64 = 9.0;
+/// All that a departure climbs to.
+const TOP: u32 = 12_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Leg {
-    Waiting,
+    /// On the racetrack, outwards or back.
+    Out,
+    Back,
     Base,
     Final,
 }
@@ -33,9 +61,18 @@ struct Plan {
     leg: Leg,
 }
 
+impl Plan {
+    fn is_waiting(&self) -> bool {
+        matches!(self.leg, Leg::Out | Leg::Back)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Controller {
+    /// The arrivals, in the order in which they came.
     plans: Vec<Plan>,
+    /// Those that turned in, in the order in which they land.
+    sequence: Vec<Id>,
 }
 
 impl Controller {
@@ -49,52 +86,259 @@ impl Controller {
         if shift.tick % SECOND != 0 {
             return orders;
         }
-        self.plans.retain(|plan| shift.find(plan.id).is_some());
-        for craft in &shift.craft {
-            let (_, right) = place(shift, craft);
-            let is_loose = craft.flight.targets.approach.is_none();
-            match self.plans.iter_mut().find(|plan| plan.id == craft.id) {
-                // It went around.
-                Some(plan) if plan.leg == Leg::Final && is_loose && !craft.told().is_cleared => {
-                    plan.leg = Leg::Waiting;
-                    plan.side = if right < 0.0 { -1.0 } else { 1.0 };
-                }
-                Some(_) => {}
-                None => {
-                    let side = if right < 0.0 { -1.0 } else { 1.0 };
-                    self.plans.push(Plan { id: craft.id, side, leg: Leg::Waiting });
-                }
-            }
-        }
+        self.take_in(shift);
         self.turn_one_in(shift);
         for i in 0..self.plans.len() {
             let plan = self.plans[i];
             if let Some(craft) = shift.find(plan.id) {
-                self.plans[i].leg = guide(shift, craft, plan, &mut orders);
+                self.plans[i].leg = self.guide(shift, craft, plan, &mut orders);
             }
+        }
+        self.release(shift, &mut orders);
+        for craft in shift.craft.iter().filter(|craft| craft.gate.is_some() && craft.flight.aircraft.phase == Phase::Free) {
+            send_out(shift, craft, &mut orders);
         }
         orders
     }
 
-    /// The next one turns in if there is room behind all that did.
+    /// Learns who came, who left, and who went around.
+    fn take_in(&mut self, shift: &Shift) {
+        self.plans.retain(|plan| shift.find(plan.id).is_some());
+        self.sequence.retain(|&id| shift.find(id).is_some_and(|craft| !craft.is_on_ground()));
+        for craft in shift.craft.iter().filter(|craft| craft.gate.is_none()) {
+            let (_, right) = place(shift, craft);
+            let side = if right < 0.0 { -1.0 } else { 1.0 };
+            let new = Plan { id: craft.id, side, leg: Leg::Out };
+            let is_loose = craft.flight.targets.approach.is_none() && !craft.told().is_cleared;
+            match self.plans.iter().position(|plan| plan.id == craft.id) {
+                Some(i) if self.plans[i].leg == Leg::Final && is_loose && self.sequence.contains(&craft.id) && has_gone_around(craft) => {
+                    self.plans.remove(i);
+                    self.plans.push(new);
+                    self.sequence.retain(|&id| id != craft.id);
+                }
+                Some(_) => {}
+                None => self.plans.push(new),
+            }
+        }
+    }
+
+    fn plan_of(&self, id: Id) -> Option<Plan> {
+        self.plans.iter().find(|plan| plan.id == id).copied()
+    }
+
+    /// The seconds until an aircraft that turned in is at the threshold.
+    fn seconds_left(&self, shift: &Shift, craft: &Craft) -> f64 {
+        let (ahead, right) = place(shift, craft);
+        let leg = self.plan_of(craft.id).map_or(Leg::Final, |plan| plan.leg);
+        seconds_in(shift, craft, left(leg, ahead, right.abs()))
+    }
+
+    /// How many seconds there are to spare behind the one that lands before it. Without one, there are many.
+    fn spare(&self, shift: &Shift, craft: &Craft, seconds: f64, before: Option<Id>, is_wide: bool) -> f64 {
+        let Some(ahead) = before.and_then(|id| shift.find(id)) else { return f64::MAX };
+        let mut gap = needed_gap(shift, craft, miles_behind(ahead, craft));
+        if is_wide {
+            gap = gap.max(needed_for_take_off(shift));
+        }
+        seconds - self.seconds_left(shift, ahead) - gap
+    }
+
+    /// The lowest one of a stack turns in if there is room behind the one that did so last.
     fn turn_one_in(&mut self, shift: &Shift) {
-        let mut before: f64 = 0.0;
+        let is_wide = shift.craft.iter().any(Craft::is_waiting);
         let mut next: Option<(usize, f64)> = None;
-        for i in 0..self.plans.len() {
+        for side in [1.0, -1.0] {
+            let Some(i) = self.plans.iter().position(|plan| plan.is_waiting() && plan.side == side) else { continue };
             let Some(craft) = shift.find(self.plans[i].id) else { continue };
             let (ahead, right) = place(shift, craft);
-            let left = ahead + right.abs();
-            if self.plans[i].leg != Leg::Waiting {
-                before = before.max(left + GAP);
-            } else if ahead > LEAST_FINAL && next.is_none_or(|(_, least)| left < least) {
-                next = Some((i, left));
+            let leg = self.plans[i].leg;
+            let left = left(leg, ahead, right.abs());
+            let least = if leg == Leg::Back { LEAST_AHEAD_BACK } else { LEAST_AHEAD };
+            let feet = craft.flight.aircraft.position.z / FOOT;
+            let is_ready = ahead > least
+                && right * side > CLOSE_IN + 1.0
+                && left < MOST_LEFT
+                && feet < 3_000.0 + LOSES * (left - DOWN)
+                && self.floor(shift, craft, self.plans[i]) <= LOWEST;
+            let seconds = seconds_in(shift, craft, left);
+            if is_ready
+                && self.spare(shift, craft, seconds, self.sequence.last().copied(), is_wide) >= 0.0
+                && next.is_none_or(|(_, least)| seconds < least)
+            {
+                next = Some((i, seconds));
             }
         }
-        if let Some((i, left)) = next {
-            if left > before {
-                self.plans[i].leg = Leg::Base;
+        if let Some((i, _)) = next {
+            self.plans[i].leg = Leg::Base;
+            self.sequence.push(self.plans[i].id);
+        }
+    }
+
+    /// How low this one may go above all that came before it on its side.
+    fn floor(&self, shift: &Shift, craft: &Craft, plan: Plan) -> u32 {
+        let mut floor = LOWEST;
+        for before in self.plans.iter().take_while(|before| before.id != plan.id).filter(|before| before.side == plan.side) {
+            let Some(other) = shift.find(before.id) else { continue };
+            if before.is_waiting() {
+                floor += STEP;
+            }
+            let between = other.flight.aircraft.position - craft.flight.aircraft.position;
+            if between.x.hypot_of(between.y) < FAR * MILE && !other.is_on_ground() {
+                // Within 50 ft of its height it counts as there.
+                let feet = (other.flight.aircraft.position.z / FOOT - 50.0).max(0.0);
+                floor = floor.max((feet / STEP as f64).ceil() as u32 * STEP + STEP);
             }
         }
+        floor
+    }
+
+    /// Says what this arrival needs on its leg, unless it was told already, and gives the next leg.
+    fn guide(&self, shift: &Shift, craft: &Craft, plan: Plan, orders: &mut Vec<(Id, Order)>) -> Leg {
+        let landing = shift.airport.runway.heading;
+        let (ahead, right) = place(shift, craft);
+        let (told, id) = (craft.told(), craft.id);
+        if craft.is_on_ground() || matches!(craft.flight.aircraft.phase, Phase::GlidePath(_) | Phase::Flare(_)) {
+            if matches!(craft.flight.aircraft.phase, Phase::GlidePath(_)) && ahead > 5.0 {
+                self.slow_down(shift, craft, orders);
+            }
+            return plan.leg;
+        }
+        if craft.flight.aircraft.phase != Phase::Free {
+            self.slow_down(shift, craft, orders);
+            return plan.leg;
+        }
+        let beside = right * plan.side;
+        let leg = match plan.leg {
+            Leg::Out if ahead > FAR_END && beside < BACK + AIM => Leg::Back,
+            Leg::Back if ahead < NEAR_END => Leg::Out,
+            Leg::Base if beside <= CLOSE_IN => Leg::Final,
+            leg => leg,
+        };
+        let heading = match leg {
+            Leg::Out | Leg::Back => {
+                let is_out = leg == Leg::Out;
+                let across = if is_out { OUT } else { BACK } - beside;
+                // The angle to the line, positive away from the final.
+                let along = AIM.max(0.3 * across.abs());
+                let turned = plan.side * flight::heading_of(across, along).min_turn();
+                if is_out { landing + 180.0 * DEGREE - turned } else { landing + turned }
+            }
+            Leg::Base => landing - plan.side * 90.0 * DEGREE,
+            Leg::Final => landing - plan.side * 30.0 * DEGREE,
+        };
+        let degrees = (degrees_of(wrap_turn(heading)) + 2) / 5 * 5;
+        let degrees = if degrees == 0 { 360 } else { degrees };
+        // The racetrack is steered to roughly, or the radio would never be quiet.
+        let off = degrees.abs_diff(told.degrees);
+        if off.min(360 - off.min(360)) >= if plan.is_waiting() && leg == plan.leg { 15 } else { 1 } {
+            orders.push((id, Order::Heading { degrees, turn: self.side_of_turn(plan, leg) }));
+        }
+        match leg {
+            Leg::Out | Leg::Back => {
+                let floor = self.floor(shift, craft, plan);
+                if floor < told.feet || (floor > told.feet && self.is_alone(shift, craft)) {
+                    orders.push((id, Order::Altitude { feet: floor.min(pilot::MOST_FEET) }));
+                }
+                if told.knots != 220 {
+                    orders.push((id, Order::Speed { knots: 220 }));
+                }
+            }
+            Leg::Base | Leg::Final => {
+                let feet = if leg == Leg::Base { 4_000 } else { 3_000 };
+                if told.feet > feet {
+                    orders.push((id, Order::Altitude { feet }));
+                }
+                self.slow_down(shift, craft, orders);
+            }
+        }
+        if leg == Leg::Final && !told.is_cleared && ahead > 0.0 {
+            orders.push((id, Order::Approach));
+        }
+        leg
+    }
+
+    /// At the ends of the racetrack it turns away from the final, and back towards it.
+    fn side_of_turn(&self, plan: Plan, leg: Leg) -> Turn {
+        match (plan.leg, leg) {
+            (Leg::Out, Leg::Back) | (Leg::Back, Leg::Out) if plan.side > 0.0 => Turn::Left,
+            (Leg::Out, Leg::Back) | (Leg::Back, Leg::Out) => Turn::Right,
+            _ => Turn::Shortest,
+        }
+    }
+
+    /// Nobody else is near enough to matter if it climbs.
+    fn is_alone(&self, shift: &Shift, craft: &Craft) -> bool {
+        let here = craft.flight.aircraft.position;
+        shift.craft.iter().filter(|other| other.id != craft.id && !other.is_on_ground()).all(|other| {
+            let between = other.flight.aircraft.position - here;
+            between.x.hypot_of(between.y) > FAR * MILE
+        })
+    }
+
+    /// The speed on the way in: less the nearer it is, and less still if it gets too close to the one before.
+    fn slow_down(&self, shift: &Shift, craft: &Craft, orders: &mut Vec<(Id, Order)>) {
+        let seconds = self.seconds_left(shift, craft);
+        let place = self.sequence.iter().position(|&id| id == craft.id);
+        let before = place.and_then(|i| i.checked_sub(1)).map(|i| self.sequence[i]);
+        let spare = self.spare(shift, craft, seconds, before, false);
+        let (ahead, right) = self::place(shift, craft);
+        let usual = if ahead + right.abs() > 13.0 { 190 } else { 170 };
+        let knots = if spare < -8.0 { 150 } else if spare < -2.0 { usual - 20 } else { usual };
+        if knots < craft.told().knots {
+            orders.push((craft.id, Order::Speed { knots }));
+        }
+    }
+
+    /// Lets the next departure go, if there is time for it.
+    fn release(&self, shift: &Shift, orders: &mut Vec<(Id, Order)>) {
+        let is_going = |craft: &Craft| craft.gate.is_some() && craft.is_on_ground() && (craft.told().is_released || !craft.is_waiting());
+        if shift.craft.iter().any(is_going) {
+            return;
+        }
+        let Some(craft) = shift.craft.iter().find(|craft| craft.is_waiting()) else { return };
+        let vacated = seconds_to_vacate(shift);
+        if shift.wake_wait(craft) as f64 > vacated {
+            return;
+        }
+        for other in shift.craft.iter().filter(|other| !other.is_on_ground()) {
+            let (ahead, right) = place(shift, other);
+            let far = ahead.hypot_of(right);
+            if other.gate.is_some() && far < (miles_behind(other, craft) - 1.5).max(3.5) {
+                return;
+            }
+        }
+        for &id in &self.sequence {
+            if let Some(next) = shift.find(id) {
+                if self.seconds_left(shift, next) < vacated + needed_for_take_off(shift) - times::ROLL_OUT {
+                    return;
+                }
+            }
+        }
+        orders.push((craft.id, Order::Altitude { feet: TOP }));
+        orders.push((craft.id, Order::TakeOff));
+    }
+}
+
+/// It no longer aims for the runway, but flies past it.
+fn has_gone_around(craft: &Craft) -> bool {
+    craft.told().feet >= 4_000 && craft.flight.aircraft.phase == Phase::Free
+}
+
+/// Turns a departure to its gate, against the wind.
+fn send_out(shift: &Shift, craft: &Craft, orders: &mut Vec<(Id, Order)>) {
+    let Some(gate) = craft.gate.and_then(|gate| shift.airport.gates.get(gate)) else { return };
+    let aircraft = &craft.flight.aircraft;
+    let [x, y] = gate.place(&shift.airport);
+    let heading = flight::heading_of(x - aircraft.position.x, y - aircraft.position.y);
+    let wind = shift.wind_at(aircraft.position.z);
+    let (east, north) = flight::direction(heading);
+    // For small angles the sine is the angle.
+    let drift = (wind.x * north - wind.y * east) / aircraft.airspeed.max(50.0);
+    let degrees = (degrees_of(wrap_turn(heading - drift)) + 2) / 5 * 5;
+    let degrees = if degrees == 0 { 360 } else { degrees };
+    let off = degrees.abs_diff(craft.told().degrees);
+    if off.min(360 - off.min(360)) >= 10 {
+        orders.push((craft.id, Order::Heading { degrees, turn: Turn::Shortest }));
     }
 }
 
@@ -104,63 +348,19 @@ fn place(shift: &Shift, craft: &Craft) -> (f64, f64) {
     (ahead / MILE, right / MILE)
 }
 
-/// Says what this aircraft needs on its leg, unless it was told already, and gives the next leg.
-fn guide(shift: &Shift, craft: &Craft, plan: Plan, orders: &mut Vec<(Id, Order)>) -> Leg {
-    let landing = shift.airport.runway.heading;
-    let (ahead, right) = place(shift, craft);
-    let (told, id) = (craft.told(), craft.id);
-    if craft.flight.aircraft.phase != Phase::Free {
-        return plan.leg;
-    }
-    let mut leg = plan.leg;
-    let (heading, feet, knots) = match plan.leg {
-        Leg::Waiting => {
-            // Away from the runway, and towards the line.
-            let across = BESIDE * plan.side - right;
-            let turned = plan.side * flight::heading_of(across * plan.side, AIM.max(0.5 * across.abs()));
-            (landing + 180.0 * DEGREE - turned, if plan.side > 0.0 { 6_000 } else { 5_000 }, 220)
-        }
-        Leg::Base if right * plan.side > CLOSE_IN => (landing - plan.side * 90.0 * DEGREE, 4_000, 190),
-        _ => {
-            leg = Leg::Final;
-            (landing - plan.side * 30.0 * DEGREE, 3_000, 170)
-        }
-    };
-    let degrees = (degrees_of(wrap_turn(heading)) + 2) / 5 * 5;
-    let degrees = if degrees == 0 { 360 } else { degrees };
-    // The line is steered to roughly, or the radio would never be quiet.
-    let off = degrees.abs_diff(told.degrees);
-    if off.min(360 - off.min(360)) >= if leg == Leg::Waiting { 15 } else { 1 } {
-        orders.push((id, Order::Heading { degrees, turn: Turn::Shortest }));
-    }
-    if told.feet != feet && (feet < told.feet || craft.flight.aircraft.position.z < 1_000.0 * FOOT) {
-        orders.push((id, Order::Altitude { feet }));
-    }
-    if told.knots != knots {
-        orders.push((id, Order::Speed { knots }));
-    }
-    if leg == Leg::Final && !told.is_cleared && ahead > 0.0 {
-        orders.push((id, Order::Approach));
-    }
-    leg
+/// What `f64` has too, but not with the same bits in every compiler.
+trait Exact {
+    fn hypot_of(self, other: f64) -> f64;
+    /// An angle from 0 to a whole turn as one from minus to plus half a turn.
+    fn min_turn(self) -> f64;
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+impl Exact for f64 {
+    fn hypot_of(self, other: f64) -> f64 {
+        (self * self + other * other).sqrt()
+    }
 
-    #[test]
-    fn it_solves_the_first_shift() {
-        let (mut shift, mut controller) = (Shift::first(), Controller::new());
-        while !shift.is_over() && shift.tick < 3600 * SECOND {
-            for (id, order) in controller.think(&shift) {
-                assert!(shift.instruct(id, order));
-            }
-            shift.step();
-        }
-        assert!(shift.is_over());
-        assert!(shift.landed == 8);
-        assert!(shift.incidents.is_empty());
-        assert!(shift.gone_around == 0 && shift.lost == 0);
+    fn min_turn(self) -> f64 {
+        math::wrap_half(self)
     }
 }

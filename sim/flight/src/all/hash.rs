@@ -51,6 +51,9 @@ impl Fnv {
             Phase::GlidePath(_) => 2,
             Phase::Flare(_) => 3,
             Phase::Ground(_) => 4,
+            Phase::Holding(_) => 5,
+            Phase::TakeOff(_) => 6,
+            Phase::ClimbOut(_) => 7,
         });
         if let Some(runway) = phase.runway() {
             self.add_runway(runway);
@@ -79,6 +82,7 @@ impl Fnv {
             acceleration,
             deceleration,
             braking,
+            rolling,
             bank,
             least_speed,
             greatest_speed,
@@ -93,6 +97,7 @@ impl Fnv {
         self.add_floats(climb);
         self.add_floats(descent);
         self.add_floats([acceleration, deceleration, braking, bank]);
+        self.add_float(rolling);
         self.add_float(least_speed);
         self.add_float(greatest_speed);
         self.add_float(approach_speed);

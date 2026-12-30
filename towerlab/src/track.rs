@@ -48,6 +48,9 @@ fn fly(
                 Phase::GlidePath(_) => "glide path",
                 Phase::Flare(_) => "flare",
                 Phase::Ground(_) => "ground",
+                Phase::Holding(_) => "holding",
+                Phase::TakeOff(_) => "take-off",
+                Phase::ClimbOut(_) => "climb-out",
             };
             writeln!(
                 out,

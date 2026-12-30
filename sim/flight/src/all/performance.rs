@@ -24,6 +24,8 @@ pub struct Performance {
     pub deceleration: f64,
     /// Loss of speed on the runway, in m/s^2.
     pub braking: f64,
+    /// Gain of speed on the runway, in m/s^2.
+    pub rolling: f64,
     /// The bank of a normal turn.
     pub bank: f64,
     /// Indicated airspeeds.
@@ -43,6 +45,7 @@ pub const LIGHT: Performance = Performance {
     acceleration: 0.7,
     deceleration: 0.5,
     braking: 1.5,
+    rolling: 1.5,
     bank: NORMAL_BANK,
     least_speed: 30.87,
     greatest_speed: 82.31,
@@ -57,6 +60,7 @@ pub const MEDIUM: Performance = Performance {
     acceleration: 0.7,
     deceleration: 0.5,
     braking: 2.0,
+    rolling: 2.0,
     bank: NORMAL_BANK,
     least_speed: 61.73,
     greatest_speed: 174.91,
@@ -71,6 +75,7 @@ pub const HEAVY: Performance = Performance {
     acceleration: 0.6,
     deceleration: 0.45,
     braking: 2.0,
+    rolling: 1.7,
     bank: NORMAL_BANK,
     least_speed: 66.88,
     greatest_speed: 174.91,
@@ -85,6 +90,7 @@ pub const SUPER: Performance = Performance {
     acceleration: 0.5,
     deceleration: 0.4,
     braking: 1.8,
+    rolling: 1.5,
     bank: NORMAL_BANK,
     least_speed: 64.31,
     greatest_speed: 174.91,
@@ -102,6 +108,7 @@ impl Performance {
         is_within(self.acceleration, 0.01, 10.0)
             && is_within(self.deceleration, 0.01, 10.0)
             && is_within(self.braking, 0.01, 10.0)
+            && is_within(self.rolling, 0.1, 10.0)
             && is_within(self.bank, 0.01, 0.8)
             && is_within(self.least_speed, 10.0, 200.0)
             && is_within(self.greatest_speed, self.least_speed, 200.0)
