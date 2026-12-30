@@ -2,9 +2,11 @@
 
 A realistic air traffic control game with its own engine, to be written in [Rattle](https://github.com/anthropics/rattle). You guide aircraft in on the radar and run the tower of one airport.
 
-**Status:** four shifts can be played, with the mouse or typed orders. In the later ones, arrivals and departures share a runway between high ground, with wind and with the wake of heavy aircraft. From the tower you can watch them land and take off in 3D, and in the fourth shift you also clear them to land and guide them between stand and runway. Night, rain, fog and voices are still missing. [docs/PLAN.md](docs/PLAN.md) has the plan, [docs/trials](docs/trials) what was tried first, and [docs/concept.html](docs/concept.html) a drawing of the main screen.
+**Status:** five shifts can be played, with the mouse or typed orders. In the later ones, arrivals and departures share a runway between high ground, with wind and with the wake of heavy aircraft. From the tower you can watch them land and take off in 3D, and in the last shift you also clear them to land and guide them between stand and runway. Night, rain, fog and voices are still missing. [docs/PLAN.md](docs/PLAN.md) has the plan, [docs/trials](docs/trials) what was tried first, and [docs/concept.html](docs/concept.html) a drawing of the main screen.
 
 ## Playing
+
+Players get it from [strikeside.itch.io/wakegap](https://strikeside.itch.io/wakegap), and [docs/ITCH.md](docs/ITCH.md) says how a release is made. From the source:
 
 ```
 tools/rbuild build //game //backend:shaders
@@ -41,9 +43,9 @@ Behind heavy aircraft the distance is greater, from 4 to 8 NM by [ICAO's table](
 
 The radar looks a minute ahead: a dashed amber line joins two aircraft that will get too close if nobody acts. Between two on final, it says how many miles there are and how many there have to be: `5.2 / 5`. A departure in the list shows how far out the next arrival is.
 
-The view out of the tower shows the same shift, and the panel with the orders stays beside it. In the first three shifts, aircraft that taxi there are only a picture: the shift is done with them once they have slowed down.
+The view out of the tower shows the same shift, and the panel with the orders stays beside it. In the first four shifts, aircraft that taxi there are only a picture: the shift is done with them once they have slowed down.
 
-In the fourth, "Tower and ground", they are real, and nobody lands, takes off or taxis from a stand without your word. Who has no clearance to land goes around. The panel says who has the runway. You may let one line up behind another that rolls out or takes off, but any other two on the runway at once are a mistake, "Runway given twice", from the moment you say it.
+In the fifth, "Tower and ground", they are real, and nobody lands, takes off or taxis from a stand without your word. Who has no clearance to land goes around. The panel says who has the runway. You may let one line up behind another that rolls out or takes off, but any other two on the runway at once are a mistake, "Runway given twice", from the moment you say it.
 
 After a shift you get a rating: 1 if nobody left the wrong way, 2 if also nothing went wrong and nobody went around, and 3 if the mean delay was also no longer than the computer's. The best one of each shift and the sound setting are kept in `~/.local/share/wakegap/results.txt`, or in the folder of `--data`.
 

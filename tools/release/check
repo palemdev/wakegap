@@ -1,0 +1,70 @@
+#!/bin/bash
+# Tries what tools/release/linux and tools/release/windows made, out of sight: the packed game for Linux here and in a
+# container with Ubuntu 22.04, and the one for Windows under Proton's Wine, whose simulation has to give the same bits.
+# Wine isn't Windows, and the container's graphics card is made of software. What it prints is in target/check-release.
+set -euo pipefail
+cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/../.."
+source tools/release/common.sh
+work=$PWD/target/check-release
+rm -rf "${work:?}"
+mkdir -p "$work"
+wine=$trailbrake/tools/windows/wine
+play=(--shift 4 --seed 7 --after 1300 --tower --frames 200)
+
+linux_here() {
+    XDG_DATA_HOME=$work/here SDL_AUDIO_DRIVER=dummy DBUS_SESSION_BUS_ADDRESS=disabled: \
+        tools/offscreen --beside timeout 60 "$PWD/target/release/linux/Wakegap/Wakegap" "${play[@]}"
+    cat "$work/here/wakegap/log.txt"
+    grep -q images "$work/here/wakegap/log.txt"
+}
+linux_old() {
+    local image=localhost/wakegap-linux-try:ubuntu-22.04-1
+    podman image exists "$image" || podman build -q -t "$image" - <<'END'
+FROM docker.io/library/ubuntu:22.04
+RUN apt-get update && apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 xvfb \
+    libasound2 libx11-6 libxext6 libxcursor1 libxi6 libxfixes3 libxrandr2 libxss1 libxtst6 libpulse0 libfribidi0 \
+    libwayland-egl1 libwayland-client0 libwayland-cursor0 libxkbcommon0 libdecor-0-0
+END
+    podman run --rm --network none -v "$PWD/target/release/linux/Wakegap:/game:ro" \
+        -e VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json -e SDL_VIDEO_DRIVER=x11 -e DISPLAY=:7 \
+        -e SDL_AUDIO_DRIVER=dummy -e HOME=/tmp -e XDG_DATA_HOME=/tmp/data "$image" bash -c '
+        Xvfb :7 -screen 0 1280x720x24 > /dev/null 2>&1 &
+        for try in {1..50}; do [ ! -e /tmp/.X11-unix/X7 ] || break; sleep 0.2; done
+        timeout 100 /game/Wakegap --shift 4 --seed 7 --after 1300 --tower --frames 20; status=$?
+        cat /tmp/data/wakegap/log.txt; exit $status'
+}
+windows_same() {
+    "$wine" target/release/windows/tools/layout.exe
+    "$wine" target/release/windows/tools/towerlab.exe hashes | tr -d '\r' > "$work/hashes-windows.txt"
+    bazel-bin/towerlab/towerlab hashes > "$work/hashes-linux.txt"
+    cmp "$work/hashes-windows.txt" "$work/hashes-linux.txt"
+    echo "the simulation gives the same bits: $(tail -n 1 "$work/hashes-linux.txt")"
+}
+windows_game() {
+    local folder
+    folder=$("$wine" --data)/Wakegap
+    rm -rf "${folder:?}"
+    tools/offscreen --beside timeout -k 5 100 "$wine" --inside "$PWD/target/release/windows/Wakegap/Wakegap.exe" "${play[@]}"
+    cat "$folder/log.txt"
+    grep -q images "$folder/log.txt"
+    # A picture shows that it also draws the right thing.
+    cp -r target/release/windows/Wakegap/program "$work/program"
+    (cd "$work/program" && "$OLDPWD/tools/offscreen" --beside timeout -k 5 60 "$wine" --inside "$PWD/game.exe" shaders --picture picture.ppm ground)
+    mv "$work/program/picture.ppm" "$work/windows.ppm"
+    rm -r "$work/program"
+}
+
+if grep -rlaF "$HOME" target/release/{linux,windows}/Wakegap; then
+    echo "release/check: these name folders of this PC" >&2
+    exit 1
+fi
+tools/rbuild build //towerlab > "$work/build.txt" 2>&1
+parts=(linux_here linux_old windows_same windows_game)
+jobs=()
+for part in "${parts[@]}"; do (set -e; "$part") > "$work/$part.txt" 2>&1 & jobs+=($!); done
+failed=0
+for i in "${!parts[@]}"; do
+    if wait "${jobs[i]}"; then echo "${parts[i]}: passed, $(tail -n 1 "$work/${parts[i]}.txt")"
+    else echo "${parts[i]}: FAILED"; tail -n 25 "$work/${parts[i]}.txt"; failed=1; fi
+done
+exit "$failed"

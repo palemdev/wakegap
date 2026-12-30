@@ -1,0 +1,49 @@
+#!/bin/bash
+# Uploads the game for Windows and Linux to its page on itch.io. Every release needs the owner's go-ahead.
+#
+#   tools/publish --approved COMMIT   checks and builds this commit, and uploads it
+#   tools/publish --local             only checks and builds: target/release/{linux,windows}/Wakegap
+#
+# It uploads only what is on GitHub's main. docs/ITCH.md has the details.
+set -euo pipefail
+cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/.."
+page=strikeside/wakegap
+
+stop() {
+    echo "publish: $*. Nothing was uploaded." >&2
+    exit 1
+}
+is_unchanged() {
+    [ "$(git rev-parse HEAD)" = "$head" ] && [ -z "$(git status --porcelain)" ]
+}
+
+main() {
+    case "$#${1:-}" in
+        1--local) approved= ;;
+        2--approved) approved=$2 ;;
+        *) sed -n '2,7s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+    esac
+    head=$(git rev-parse HEAD)
+    if [ -n "$approved" ]; then
+        [[ $approved =~ ^[0-9a-f]{7,40}$ && $head = "$approved"* ]] || stop "the approved commit isn't the one that is checked out"
+        is_unchanged || stop "there are uncommitted changes"
+        git fetch -q origin main
+        [ "$head" = "$(git rev-parse origin/main)" ] || stop "this isn't the main of GitHub"
+        butler status "$page" > /dev/null || stop "there is no page $page, or no login"
+    fi
+    tools/check
+    tools/release/linux
+    tools/release/windows
+    tools/release/check
+    [ -n "$approved" ] || exit 0
+
+    is_unchanged || stop "the checkout changed meanwhile"
+    version=$(cat target/release/linux/Wakegap/program/version)
+    [ "$(cat target/release/windows/Wakegap/program/version)" = "$version" ] || stop "the two versions differ"
+    butler validate --platform windows --arch amd64 target/release/windows/Wakegap
+    butler validate --platform linux --arch amd64 target/release/linux/Wakegap
+    butler push target/release/windows/Wakegap "$page:windows-alpha" --userversion "${version#alpha }"
+    butler push target/release/linux/Wakegap "$page:linux-alpha" --userversion "${version#alpha }"
+    butler status "$page"
+}
+main "$@"

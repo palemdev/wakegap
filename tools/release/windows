@@ -1,0 +1,102 @@
+#!/bin/bash
+# Makes target/release/windows/Wakegap: the game for Windows, from the same source, with stock Rust and Clang. It has no
+# proofs, since Rattle makes programs for Linux only. The toolchain is Trailbrake's: its tools/windows/setup installs it.
+#
+# target/release/windows/tools gets towerlab and layout.exe, for tools/release/check.
+set -euo pipefail
+cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/../.."
+source tools/release/common.sh
+source "$trailbrake/tools/windows/versions.sh"
+need_toolchain
+openxr=$(cd "$trailbrake" && tools/openxr)
+PATH=$toolchain/rust/bin:$toolchain/llvm/bin:$PATH
+cc=x86_64-w64-mingw32-clang
+# LLD takes options from a variable of this name.
+unset LINK
+
+out=$PWD/target/release/windows
+ship=$out/Wakegap
+sdl_folder=$toolchain/sdl/x86_64-w64-mingw32
+rm -rf "${out:?}"
+mkdir -p "$out"/{crates,tools} "$out/work/include" "$ship/program/shaders"
+
+# As in Rattle, an overflow is a panic, and a panic ends the program.
+# The folders of this PC are nobody's business.
+flags=("--remap-path-prefix=$PWD=." --target "$target" -C "linker=$cc" -C target-feature=+crt-static -C overflow-checks=on -C panic=abort)
+STOCK_OUT=$out/crates STOCK_FLAGS="${flags[*]}" sim/stock.sh build
+cp "$out/crates/towerlab.exe" "$out/tools/"
+
+ln -s /usr/include/vulkan /usr/include/vk_video "$out/work/include/"
+objects=()
+jobs=()
+for source in backend/src/*.c backend/tb_backend/layout/layout.c; do
+    object=$out/work/$(basename "$source" .c).o
+    [[ $object = */layout.o ]] || objects+=("$object")
+    "$cc" -std=c17 -O2 -Wall -Wextra -Werror -Wconversion -Wshadow -Wstrict-prototypes -Wmissing-prototypes \
+        -Ibackend/include -I"$sdl_folder/include" -I"$out/work/include" -I"$openxr/include" -c "$source" -o "$object" &
+    jobs+=($!)
+done
+for shader in backend/shaders/*.vert backend/shaders/*.frag; do
+    glslc --target-env=vulkan1.3 -O -Werror "$shader" -o "$ship/program/shaders/$(basename "$shader").spv" &
+    jobs+=($!)
+done
+for job in "${jobs[@]}"; do wait "$job"; done
+# Vulkan's DLL comes with the graphics driver. To link with it, a list of the functions that we call is enough.
+{
+    printf 'LIBRARY vulkan-1.dll\nEXPORTS\n'
+    llvm-nm --undefined-only --just-symbol-name "${objects[@]}" | grep '^vk' | sort -u
+} > "$out/work/vulkan.def"
+llvm-dlltool -m i386:x86-64 -d "$out/work/vulkan.def" -l "$out/work/libvulkan-1.a"
+
+pictures=()
+for size in 16 24 32 48 64 128 256; do
+    rsvg-convert -w $size -h $size assets/icon/wakegap.svg -o "$out/work/$size.png"
+    pictures+=("$out/work/$size.png")
+done
+python3 -I tools/release/icon.py "$out/work/wakegap.ico" "${pictures[@]}"
+cp tools/release/wakegap.manifest "$out/work/"
+IFS=- read -r year month day <<< "$(git show -s --format=%cs)"
+for file in game Wakegap; do
+    x86_64-w64-mingw32-windres -I"$out/work" -DVERSION="\\\"$version\\\"" -DFILE="\\\"$file.exe\\\"" \
+        -DNUMBERS="$year,$((10#$month)),$((10#$day)),0" tools/release/resources.rc "$out/work/$file.res.o"
+done
+
+# From the lowest crate up, on top of those of sim/stock.sh.
+common=(--out "$out/crates")
+for flag in "${flags[@]}" --edition 2024 -C opt-level=3 -A dead_code; do common+=("--flag=$flag"); done
+crates=()
+for entry in $(sed 's/#.*//' game/stock-crates.txt); do
+    crates+=(--crate "$entry")
+done
+python3 tools/stock_build.py "${common[@]}" "${crates[@]}"
+linked=()
+for file in "${objects[@]}" "$sdl_folder/lib/libSDL3.dll.a" "$out/work/libvulkan-1.a"; do
+    linked+=(--flag=-C "--flag=link-arg=$file" --link-arg-file "$file")
+done
+python3 tools/stock_build.py "${common[@]}" "${linked[@]}" --flag=-C "--flag=link-arg=$out/work/game.res.o" \
+    --flag=-C --flag=link-arg=-Wl,--stack,8388608 --link-arg-file "$out/work/game.res.o" --program game:game:src/main.rs
+python3 tools/stock_build.py "${common[@]}" "${linked[@]}" --flag=-C "--flag=link-arg=$out/work/layout.o" \
+    --link-arg-file "$out/work/layout.o" --program layout:tools/release:layout.rs
+"$cc" -municode -mwindows -std=c17 -Os -Wall -Wextra -Werror -s "-DVERSION=\"$version\"" tools/release/launcher.c \
+    "$out/work/Wakegap.res.o" -lole32 -lshell32 -luuid -o "$ship/Wakegap.exe"
+
+cp "$out/crates/layout.exe" "$sdl_folder/bin/SDL3.dll" "$out/tools/"
+cp "$out/crates/game.exe" "$sdl_folder/bin/SDL3.dll" "$ship/program/"
+echo "$version" > "$ship/program/version"
+printf '[[actions]]\nname = "play"\npath = "Wakegap.exe"\n' > "$ship/.itch.toml"
+readme "Unpack the whole zip into a folder, then start Wakegap.exe there.
+  Windows may show \"Windows protected your PC\", because the game isn't signed
+  yet. Choose \"More info\" and then \"Run anyway\". The itch app may spare you that." \
+    "Windows 10 or 11 (64-bit), a graphics card with Vulkan 1.3, and a mouse. If the
+  game says that it can't start, install the newest driver for your graphics card." \
+    "%LOCALAPPDATA%\\Wakegap" "your Windows version, your graphics
+  card and folders on your PC" | sed $'s/$/\r/' > "$ship/README.txt"
+{
+    echo "Wakegap is under the MIT License. It contains SDL 3, the Rust standard library, mingw-w64 and LLVM. All licences are below."
+    for file in LICENSE "$toolchain/sdl/LICENSE.txt" "$toolchain"/rust/share/doc/rust/licenses/{MIT,Apache-2.0}.txt \
+        "$toolchain/llvm/x86_64-w64-mingw32/share/mingw32/COPYING.MinGW-w64-runtime.txt" "$toolchain/llvm/LICENSE.TXT"; do
+        printf '\n\n======== %s ========\n\n' "${file#"$toolchain/"}"
+        cat "$file"
+    done
+} | LC_ALL=C sed $'s/\r*$/\r/' > "$ship/LICENCES.txt"
+echo "release/windows: target/release/windows/Wakegap is $version, $(du -sh "$ship" | cut -f1)"

@@ -1,0 +1,43 @@
+#!/bin/bash
+# Starts the game, keeps its log, and says why if it can't run.
+here=$(dirname "$(realpath "$0")")
+data=${XDG_DATA_HOME:-$HOME/.local/share}/wakegap
+export SDL_APP_ID=wakegap
+
+tell() {
+    echo "Wakegap: $1" >&2
+    if command -v zenity > /dev/null; then zenity --error --title=Wakegap --no-markup --text="$1" 2> /dev/null
+    elif command -v kdialog > /dev/null; then kdialog --title Wakegap --error "$1" 2> /dev/null
+    elif command -v notify-send > /dev/null; then notify-send Wakegap "$1" 2> /dev/null
+    fi
+}
+
+grep -qw avx2 /proc/cpuinfo || { tell "This processor has no AVX2, which the game needs."; exit 1; }
+# A folder that can't be written costs the log, but not the game.
+mkdir -p "$data" 2> /dev/null
+[ ! -e "$data/log.txt" ] || mv -f "$data/log.txt" "$data/log-before.txt" 2> /dev/null
+log=$data/log.txt
+if ! { : > "$log"; } 2> /dev/null; then
+    log=$(mktemp 2> /dev/null) || log=/dev/null
+    echo "Wakegap: $data can't be written, so the log is in $log" >&2
+fi
+name="Wakegap $(cat "$here/program/version")"
+{ echo "$name"; uname -srm; } > "$log"
+cd "$here/program" || exit 1
+# SDL needs libdecor 0.2 for windows on Wayland, and Ubuntu 22.04 has 0.1. The system's own fits its desktop better, so
+# the one in the download only helps out where that is missing or too old.
+libraries=$here/program
+if LD_LIBRARY_PATH="$libraries${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ldd -r ./libSDL3.so.0 2>&1 |
+    grep -qE 'libdecor-0\.so\.0 => not found|undefined symbol: libdecor_'; then
+    libraries=$libraries:$here/program/older
+    echo "with the libdecor of the download" >> "$log"
+fi
+LD_LIBRARY_PATH="$libraries${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ./game shaders --fullscreen --name "$name" \
+    --data "$data" "$@" >> "$log" 2>&1
+status=$?
+[ "$status" = 0 ] || tell "The game stopped (code $status).
+
+$(tail -n 3 "$log")
+
+If you report this, please send $log along."
+exit "$status"

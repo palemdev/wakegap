@@ -1,0 +1,13 @@
+# The crates of the game that stock Rust builds, from the lowest up, on top of those of sim/stock.sh.
+# Read by tools/stock_build.py and tools/release/windows.
+tb_types:types
+tb_backend:backend/tb_backend
+canvas:game/canvas
+menu:game/menu
+scope:game/scope
+store:game/store
+results:game/results
+sounds:game/sounds
+day:game/day
+tower:game/tower
+desk:game/desk
