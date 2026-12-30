@@ -194,7 +194,7 @@ M2 comes in three steps, each of which the owner tries before the next:
 | M2b | The ground: clearances to land, taxiing between stands and runway, and the runway's state, proved | You run arrivals, departures and the ground together |
 | M2c | Night, rain and fog | You run one hour of radar and tower together |
 
-**M2a is built** (2026-12-30) and waits for the owner. `game/tower` has all of it as plain shapes made by code, and changes nothing in the shift. What moves on the ground beyond the shift's own aircraft is only a picture until M2b: the queue at the runway, the way to a stand, and those who are parked. A departure appears at the end of the queue.
+**M2a is built** and approved (2026-12-30). `game/tower` has all of it as plain shapes made by code, and changes nothing in the shift. What moves on the ground beyond the shift's own aircraft is only a picture until M2b: the queue at the runway, the way to a stand, and those who are parked. A departure appears at the end of the queue.
 
 ## 8. Voices
 
