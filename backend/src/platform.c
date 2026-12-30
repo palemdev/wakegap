@@ -96,7 +96,7 @@ int32_t tb_platform_init(const TbConfig *config, const char *title) {
     // reported from its own event; without the first hint, SDL would send a second one for it.
     SDL_SetHintWithPriority(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0", SDL_HINT_OVERRIDE);
     SDL_SetHintWithPriority(SDL_HINT_NO_SIGNAL_HANDLERS, "0", SDL_HINT_OVERRIDE);
-    SDL_SetAppMetadata(title, NULL, "trailbrake");
+    SDL_SetAppMetadata(title, NULL, "wakegap");
 
     // Without a window there are still events, for the sake of the quit signals.
     if (!SDL_Init(headless ? SDL_INIT_EVENTS : SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {

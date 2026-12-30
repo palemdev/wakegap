@@ -16,7 +16,7 @@ mod performance;
 mod tests;
 mod traffic;
 
-use elementary::{atan, cos, sin, sin_cos};
+use elementary::{atan, atan2, cos, sin, sin_cos};
 use math::{clamp, clamp_finite, is_within, toward, vec3, wrap_half, wrap_turn, Vec3};
 use std::f64::consts::TAU;
 
@@ -26,6 +26,16 @@ pub use traffic::{Flight, Traffic};
 
 use approach::Place;
 use guide::closing;
+
+/// How far east and north one gets for each metre in a direction.
+pub fn direction(heading: f64) -> (f64, f64) {
+    sin_cos(heading)
+}
+
+/// The heading that leads so far east and north. North if both are 0.
+pub fn heading_of(east: f64, north: f64) -> f64 {
+    wrap_turn(atan2(east, north))
+}
 
 /// The length of a step in seconds. Time is a count of steps, never a sum of seconds.
 pub const STEP: f64 = 0.05;
@@ -118,6 +128,13 @@ pub struct Targets {
 }
 
 impl Runway {
+    /// How far a place is before the threshold, and how far to the right of the localiser, looking at the runway.
+    pub fn seen(&self, position: Vec3) -> (f64, f64) {
+        let (east, north) = sin_cos(self.heading);
+        let from = position - self.threshold;
+        (-(from.x * east + from.y * north), from.x * north - from.y * east)
+    }
+
     fn is_sound(&self) -> bool {
         let Vec3 { x, y, z } = self.threshold;
         is_within(x, -FARTHEST, FARTHEST)

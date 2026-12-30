@@ -1,9 +1,9 @@
 //! An aircraft on the radar: a square with its trail, where it will be in a minute, and its label.
 
-use super::colours::{CHOSEN, DEPARTURE, GROUND, PLAIN};
+use super::colours::{CHOSEN, DEPARTURE, GROUND, PLAIN, WARNING};
 use super::drawing::Scope;
 use super::labels::Spot;
-use canvas::{area, faded, Align, Colour};
+use canvas::{area, faded, Align, Area, Colour};
 
 /// Heights of a capital in the first line and in the second, and from one baseline to the next.
 const NAME: f64 = 11.0;
@@ -26,6 +26,8 @@ pub enum Look {
     Departure,
     /// The one that the player deals with.
     Chosen,
+    /// Too close to another one.
+    Warning,
 }
 
 impl Look {
@@ -34,6 +36,7 @@ impl Look {
             Look::Plain => PLAIN,
             Look::Departure => DEPARTURE,
             Look::Chosen => CHOSEN,
+            Look::Warning => WARNING,
         }
     }
 }
@@ -103,6 +106,12 @@ impl Scope<'_> {
         for (target, plate) in targets.iter().zip(&plates) {
             self.label(target, plate);
         }
+    }
+
+    /// Where the label of a target is at this spot, in pixels, as for the mouse.
+    pub fn label_area(&self, target: &Target<'_>, spot: Spot) -> Area {
+        let Plate { x, y, w, h } = self.label_plate(target, self.label_size(target), spot);
+        area(x, y, w, h)
     }
 
     /// Of the label with its edge, in pixels.

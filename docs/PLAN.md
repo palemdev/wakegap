@@ -170,6 +170,8 @@ If only the proof fails, the judge gets tests in its place and the game goes on.
 
 ### M1
 
+**M1a is built** (2026-12-30) and waits for the owner to play it. It differs from the plan above in this: `sim/instruction` is a part of `sim/pilot`, `sim/airport`, `sim/traffic` and the judge's use are in `sim/shift`, and `game/strips` and `game/radio` are in `game/desk`. The shift runs on the thread that draws. One agent built it, not three.
+
 M1a is a thin slice through everything, by three agents: `flight` with `pilot`, the radar with the mouse, and the program itself. You play it before any interface is fixed. After that, one agent works on each package, as in Trailbrake's M1b.
 
 ## 8. Voices

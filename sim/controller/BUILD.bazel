@@ -1,0 +1,19 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "controller",
+    const_eval = True,
+    deps = [
+        "//sim/flight",
+        "//sim/math",
+        "//sim/pilot",
+        "//sim/shift",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "test",
+    crate = ":controller",
+    proved = False,
+)

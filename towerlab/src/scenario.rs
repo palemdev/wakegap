@@ -96,5 +96,6 @@ pub fn print_hashes() -> bool {
         minute += 1;
         println!("{minute:>2} min  {hash:016x}");
     }
+    println!("shift   {:016x}", crate::shifts::play(false).hash());
     true
 }

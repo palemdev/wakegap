@@ -8,6 +8,8 @@ pub const GROUND: Colour = [0.0030, 0.0060, 0.0080, 1.0];
 pub const PLAIN: Colour = [0.3968, 0.6867, 0.4621, 1.0];
 /// #ffc861
 pub const CHOSEN: Colour = [1.0, 0.5776, 0.1195, 1.0];
+/// #ff5a4a
+pub const WARNING: Colour = [1.0, 0.1022, 0.0685, 1.0];
 /// #6fb7e8
 pub const DEPARTURE: Colour = [0.1590, 0.4735, 0.8070, 1.0];
 /// #2a3e47

@@ -1,0 +1,22 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "desk",
+    const_eval = True,
+    deps = [
+        "//game/canvas",
+        "//game/scope",
+        "//sim/flight",
+        "//sim/math",
+        "//sim/pilot",
+        "//sim/shift",
+        "//types:tb_types",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "test",
+    crate = ":desk",
+    proved = False,
+)

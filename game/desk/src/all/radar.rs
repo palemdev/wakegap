@@ -1,0 +1,218 @@
+//! What the radar knows, and its picture.
+
+use super::radio::thousands;
+use super::{Desk, Dial};
+use canvas::{Align, Colour};
+use pilot::{feet_of, knots_of, MILE};
+use scope::{Look, Pen, Rings, Runway, Scope, Spot, Target, CHOSEN, NOTE, PLAIN, WARNING};
+use shift::{Id, Shift, SECOND};
+
+/// The antenna turns once in 4 s.
+const TURN: u64 = 4 * SECOND;
+/// Each so many turns leave a dot, and there are so many of them.
+const DOT_EACH: u64 = 3;
+const DOTS: usize = 5;
+/// Slower than this in m/s it neither climbs nor descends. That is 200 ft in a minute.
+const LEVEL: f64 = 1.0;
+
+/// An aircraft as the antenna last saw it.
+struct Seen {
+    id: Id,
+    place: [f64; 2],
+    velocity: [f64; 2],
+    trail: Vec<[f64; 2]>,
+    name: String,
+    info: String,
+    spot: Option<Spot>,
+}
+
+pub struct Radar {
+    /// The turn that was seen last.
+    turn: Option<u64>,
+    seen: Vec<Seen>,
+    needs_spots: bool,
+}
+
+impl Radar {
+    pub fn new() -> Radar {
+        Radar { turn: None, seen: Vec::new(), needs_spots: true }
+    }
+
+    pub fn place_of(&self, id: Id) -> Option<[f64; 2]> {
+        self.seen.iter().find(|seen| seen.id == id).map(|seen| seen.place)
+    }
+
+    pub fn forget_spots(&mut self) {
+        self.needs_spots = true;
+    }
+
+    /// Looks at the sky if the antenna has come round since the last time. Whoever is new shows at once, or they would call
+    /// before they can be seen.
+    pub fn sweep(&mut self, shift: &Shift) {
+        let turn = shift.tick / TURN;
+        let is_new_turn = self.turn != Some(turn);
+        if !is_new_turn && shift.craft.iter().all(|craft| self.place_of(craft.id).is_some()) {
+            return;
+        }
+        self.turn = Some(turn);
+        self.needs_spots = true;
+        let mut seen = Vec::with_capacity(shift.craft.len());
+        for craft in &shift.craft {
+            let old = self.seen.iter().position(|old| old.id == craft.id);
+            if let (Some(i), false) = (old, is_new_turn) {
+                seen.push(self.seen.remove(i));
+                continue;
+            }
+            let aircraft = &craft.flight.aircraft;
+            let place = [aircraft.position.x, aircraft.position.y];
+            let velocity = aircraft.ground_velocity(shift.wind);
+            let (mut trail, spot) = match old {
+                Some(i) => (std::mem::take(&mut self.seen[i].trail), self.seen[i].spot),
+                None => (Vec::new(), None),
+            };
+            if turn % DOT_EACH == 0 {
+                if let Some(i) = old {
+                    trail.insert(0, self.seen[i].place);
+                    trail.truncate(DOTS);
+                }
+            }
+            let arrow = if velocity.z > LEVEL { '↑' } else if velocity.z < -LEVEL { '↓' } else { ' ' };
+            let speed = knots_of(velocity.x.hypot(velocity.y));
+            seen.push(Seen {
+                id: craft.id,
+                place,
+                velocity: [velocity.x, velocity.y],
+                trail,
+                name: format!("{}{}", craft.call.code, craft.call.number),
+                info: format!("{:03}{arrow}{speed:03}", (feet_of(aircraft.position.z) + 50) / 100),
+                spot,
+            });
+        }
+        self.seen = seen;
+    }
+}
+
+impl Desk {
+    pub(super) fn draw_radar(&mut self, shift: &Shift, scope: &mut Scope<'_>) {
+        let runway = shift.airport.runway;
+        let threshold = [runway.threshold.x, runway.threshold.y];
+        let (east, north) = flight::direction(runway.heading);
+        let end = [threshold[0] + east * shift.airport.length, threshold[1] + north * shift.airport.length];
+        scope.rings(&Rings { middle: threshold, step: 5.0 * MILE, count: 8 });
+        scope.runway(&Runway { threshold, end }, 20);
+        for incident in shift.incidents.iter().filter(|incident| incident.to.is_none()) {
+            if let (Some(one), Some(other)) = (self.radar.place_of(incident.between.0), self.radar.place_of(incident.between.1)) {
+                scope.line(one, other, Pen::new(2.0, WARNING));
+            }
+        }
+
+        // The chosen one comes last, so that it lies on top. It is the last one for the search of spots too, or a choice
+        // would move all labels.
+        let mut order: Vec<usize> = (0..self.radar.seen.len()).collect();
+        let looks: Vec<(Id, Look)> = self.radar.seen.iter().map(|seen| (seen.id, self.look(shift, seen.id))).collect();
+        let target = |i: usize| {
+            let Seen { place, velocity, trail, name, info, .. } = &self.radar.seen[i];
+            Target { place: *place, velocity: *velocity, trail, look: looks[i].1, name, info }
+        };
+        let mut targets: Vec<Target<'_>> = order.iter().map(|&i| target(i)).collect();
+        let mut spots: Vec<Spot> = self.radar.seen.iter().map(|seen| seen.spot.unwrap_or_default()).collect();
+        if self.radar.needs_spots {
+            spots = scope.spots(&targets, &spots);
+        }
+        if let Some(last) = order.iter().position(|&i| Some(looks[i].0) == self.chosen) {
+            let i = order.remove(last);
+            order.push(i);
+        }
+        targets = order.iter().map(|&i| target(i)).collect();
+        let ordered: Vec<Spot> = order.iter().map(|&i| spots[i]).collect();
+        scope.targets(&targets, &ordered);
+
+        let mut places = Vec::with_capacity(order.len());
+        for (place, &i) in order.iter().enumerate() {
+            let pixel = scope.view().pixel(targets[place].place);
+            places.push((looks[i].0, pixel, scope.label_area(&targets[place], ordered[place])));
+        }
+        self.targets = places;
+        for (seen, spot) in self.radar.seen.iter_mut().zip(spots) {
+            seen.spot = Some(spot);
+        }
+        self.radar.needs_spots = false;
+        self.draw_orders(shift, scope);
+    }
+
+    fn look(&self, shift: &Shift, id: Id) -> Look {
+        if shift.is_too_close(id) {
+            Look::Warning
+        } else if self.chosen == Some(id) {
+            Look::Chosen
+        } else {
+            Look::Plain
+        }
+    }
+
+    /// The heading that is being drawn, and the height that is being dialled.
+    fn draw_orders(&self, shift: &Shift, scope: &mut Scope<'_>) {
+        if let (Some(degrees), Some(drag)) = (self.drawn_heading(), self.drag) {
+            if let Some([x, y]) = self.radar.place_of(drag.id) {
+                let to = scope.view().place(self.pointer);
+                let length = (to[0] - x).hypot(to[1] - y);
+                // Along the heading that will be spoken, which isn't quite where the pointer is.
+                let (east, north) = flight::direction(degrees as f64 * pilot::DEGREE);
+                let end = [x + east * length, y + north * length];
+                scope.line([x, y], end, Pen::new(1.6, CHOSEN).dashed(7.0, 5.0));
+                scope.line(end, end, Pen::new(9.0, CHOSEN));
+                // Beyond the end, where the line isn't.
+                scope.note(end, [26.0 * east, 6.5 - 20.0 * north], Align::Centre, 13.0, &format!("{degrees:03}"), CHOSEN);
+            }
+        }
+        if let Some(dialled) = self.dialled.filter(|dialled| dialled.dial == Dial::Height) {
+            if let (Some(place), Some(craft)) = (self.radar.place_of(dialled.id), shift.find(dialled.id)) {
+                let is_lower = dialled.value < feet_of(craft.flight.aircraft.position.z);
+                let text = format!("{} to {} ft", if is_lower { "Down" } else { "Up" }, thousands(dialled.value));
+                scope.note(place, [0.0, 26.0], Align::Centre, 13.0, &text, CHOSEN);
+            }
+        }
+    }
+
+    /// The name of the place at the top, and at the bottom what to do next or what is wrong.
+    pub(super) fn draw_notes(&self, shift: &Shift, scope: &mut Scope<'_>) {
+        let view = *scope.view();
+        let (scale, height) = (view.scale(), view.size()[1]);
+        let mut write = |x: f64, y: f64, capital: f64, text: &str, colour: Colour| {
+            scope.canvas().text((x * scale).round(), y.round(), Align::Left, capital * scale, text, colour);
+        };
+        write(18.0, 32.0 * scale, 13.0, &format!("{} Approach", shift.airport.name), NOTE);
+        let close: Vec<String> = shift
+            .incidents
+            .iter()
+            .filter(|incident| incident.to.is_none())
+            .map(|incident| {
+                let (one, other) = incident.calls;
+                format!("Too close: {}{} and {}{}", one.code, one.number, other.code, other.number)
+            })
+            .collect();
+        let mut y = height - 22.0 * scale;
+        if let Some(hint) = self.hint(shift) {
+            write(18.0, y, 13.0, hint, PLAIN);
+            y -= 26.0 * scale;
+        }
+        for text in close.iter().take(3) {
+            write(18.0, y, 15.0, text, WARNING);
+            y -= 26.0 * scale;
+        }
+    }
+
+    fn hint(&self, shift: &Shift) -> Option<&'static str> {
+        if shift.craft.is_empty() {
+            None
+        } else if !self.learnt.heading {
+            Some("Drag from an aircraft to give it a heading.")
+        } else if !self.learnt.height {
+            Some("Turn the wheel over an aircraft to change its height. 3,000 ft suits the final approach.")
+        } else if !self.learnt.approach {
+            Some("Point it at the line to the runway, at most 45 degrees off, from 9 miles out or more. Then press I for the ILS.")
+        } else {
+            None
+        }
+    }
+}

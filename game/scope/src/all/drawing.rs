@@ -52,6 +52,11 @@ impl<'a> Scope<'a> {
         (self.strokes, self.canvas.into_quads())
     }
 
+    /// For what lies over the radar, such as a panel beside it. It comes over all strokes.
+    pub fn canvas(&mut self) -> &mut Canvas<'a> {
+        &mut self.canvas
+    }
+
     pub fn stroke_count(&self) -> usize {
         self.strokes.len()
     }

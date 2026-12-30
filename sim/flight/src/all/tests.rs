@@ -178,3 +178,16 @@ fn the_hash_sees_each_part() {
     other.repairs = 1;
     assert!(other.hash() != first);
 }
+
+#[test]
+fn headings_and_directions_belong_together() {
+    for degrees in 0..360 {
+        let heading = (degrees as f64).to_radians();
+        let (east, north) = direction(heading);
+        assert!(near(wrap_half(heading_of(3.0 * east, 3.0 * north) - heading), 0.0, 1e-9));
+    }
+    assert!(heading_of(0.0, 0.0) == 0.0);
+    // West of the localiser of a landing to the north is left.
+    let (ahead, right) = NORTH.seen(vec3(-200.0, -5000.0, 0.0));
+    assert!(near(ahead, 5000.0, 1e-6) && near(right, -200.0, 1e-6));
+}
