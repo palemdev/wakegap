@@ -23,11 +23,13 @@ HOW TO PLAY
   Space, 1 to 4             stop time, or make it run faster
   M, F11                    sound, full screen
 
-  Only in "Tower and ground":
+  Only in the last three shifts, where you also run the tower:
   N                         choose the next aircraft that waits for you
   L, A                      clear it to land, have it go around
   G, H                      let it taxi, have it hold
   U                         have it line up on the runway and wait
+
+  The pilots speak on the radio. Their voices were made with AI.
 
 IF SOMETHING IS WRONG
   Write a comment on the game's page. Say what happened, with the version, which

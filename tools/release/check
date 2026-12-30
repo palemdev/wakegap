@@ -11,11 +11,15 @@ mkdir -p "$work"
 wine=$trailbrake/tools/windows/wine
 play=(--shift 4 --seed 7 --after 1300 --tower --frames 200)
 
+has_voices() { # LOG: without its voices the game only complains, and goes on
+    if grep "no voices" "$1"; then return 1; fi
+}
 linux_here() {
     XDG_DATA_HOME=$work/here SDL_AUDIO_DRIVER=dummy DBUS_SESSION_BUS_ADDRESS=disabled: \
         tools/offscreen --beside timeout 60 "$PWD/target/release/linux/Wakegap/Wakegap" "${play[@]}"
     cat "$work/here/wakegap/log.txt"
     grep -q images "$work/here/wakegap/log.txt"
+    has_voices "$work/here/wakegap/log.txt"
 }
 linux_old() {
     local image=localhost/wakegap-linux-try:ubuntu-22.04-1
@@ -47,6 +51,7 @@ windows_game() {
     tools/offscreen --beside timeout -k 5 100 "$wine" --inside "$PWD/target/release/windows/Wakegap/Wakegap.exe" "${play[@]}"
     cat "$folder/log.txt"
     grep -q images "$folder/log.txt"
+    has_voices "$folder/log.txt"
     # A picture shows that it also draws the right thing.
     cp -r target/release/windows/Wakegap/program "$work/program"
     (cd "$work/program" && "$OLDPWD/tools/offscreen" --beside timeout -k 5 60 "$wine" --inside "$PWD/game.exe" shaders --picture picture.ppm ground)
