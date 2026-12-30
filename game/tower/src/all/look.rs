@@ -91,6 +91,11 @@ impl Lens {
         Lens { forward, right, up: right.cross(forward), focal, middle: [0.5 * width, 0.5 * size[1]], size }
     }
 
+    /// The angle that a pixel covers.
+    pub fn slope(&self) -> f64 {
+        1.0 / self.focal
+    }
+
     /// The pixel of something so far away, and how many pixels a metre is there. `None` if it is behind.
     pub fn pixel(&self, away: Vec3) -> Option<([f64; 2], f64)> {
         let deep = away.dot(self.forward);

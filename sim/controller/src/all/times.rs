@@ -15,14 +15,33 @@ const LAST_FROM: f64 = 3.7;
 const MARGIN: f64 = 0.6;
 /// Until an arrival has left the runway after its touch-down, in seconds, and what a departure needs from then on until the
 /// next arrival may be at its last look, with that arrival's way from there.
-pub const ROLL_OUT: f64 = 35.0;
+const ROLL_OUT: f64 = 35.0;
 const TAKE_OFF: f64 = 92.0;
 /// Where somebody plays the tower, an arrival has the runway for so many seconds after the threshold, and the next one needs
 /// it, and the pilot's answer, some seconds before that.
-pub const ROLL_OUT_TO_EXIT: f64 = 75.0;
-pub const LAST_LOOK: f64 = 25.0;
+const ROLL_OUT_TO_EXIT: f64 = 75.0;
+const LAST_LOOK: f64 = 25.0;
+/// So much longer it takes on a runway that is quite wet.
+const WET: f64 = 30.0;
+/// The speed on the last miles of whoever is slowest there, in m/s.
+const LAST_SPEED: f64 = 55.0;
 /// Slower than this it leaves the runway, in m/s.
 const TAXI: f64 = 8.0;
+
+/// How long an arrival has the runway, in seconds after the threshold.
+pub fn roll_out(shift: &Shift) -> f64 {
+    WET * shift.wetness() + if shift.has_tower { ROLL_OUT_TO_EXIT } else { ROLL_OUT }
+}
+
+/// How much earlier than usual the runway has to be free, because nobody can see it, in seconds.
+fn earlier(shift: &Shift) -> f64 {
+    (shift.last_look() - pilot::LAST_LOOK) / LAST_SPEED
+}
+
+/// How long before the threshold the next one needs the runway, and the pilot's answer.
+pub fn last_look(shift: &Shift) -> f64 {
+    LAST_LOOK + earlier(shift)
+}
 
 /// The miles left to the threshold, from a place so far ahead of it and so far beside the final.
 pub fn left(leg: Leg, ahead: f64, beside: f64) -> f64 {
@@ -70,8 +89,12 @@ pub fn needed_gap(shift: &Shift, craft: &Craft, miles: f64) -> f64 {
 
 /// The same if somebody takes off between the two.
 pub fn needed_for_take_off(shift: &Shift) -> f64 {
-    let roll_out = if shift.has_tower { ROLL_OUT_TO_EXIT } else { ROLL_OUT };
-    roll_out + TAKE_OFF
+    roll_out(shift) + needed_after_that(shift)
+}
+
+/// What a departure needs before an arrival, once the runway is free.
+pub fn needed_after_that(shift: &Shift) -> f64 {
+    TAKE_OFF + earlier(shift)
 }
 
 /// Until the runway is free, if somebody rolls out on it.
@@ -79,7 +102,7 @@ pub fn seconds_to_vacate(shift: &Shift) -> f64 {
     let mut seconds: f64 = 0.0;
     for craft in &shift.craft {
         if let Phase::Ground(_) = craft.flight.aircraft.phase {
-            seconds = seconds.max((craft.flight.aircraft.airspeed - TAXI) / craft.flight.performance.braking);
+            seconds = seconds.max((craft.flight.aircraft.airspeed - TAXI) / (craft.flight.performance.braking * shift.grip()));
         }
     }
     seconds

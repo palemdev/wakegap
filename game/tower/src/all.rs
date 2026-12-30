@@ -8,6 +8,7 @@ mod apron;
 mod field;
 mod form;
 mod gear;
+mod lamps;
 mod land;
 mod light;
 mod livery;
@@ -17,15 +18,18 @@ mod movement;
 mod plan;
 #[cfg(test)]
 mod tests;
+mod weather;
 
+pub use lamps::{pools, Pools};
 pub use look::{Lens, Look};
-pub use movement::{Pose, Shown};
+pub use movement::{Lamps, Pose, Shown};
 
 use flight::WakeCategory;
 use math::{vec3, Mat3, Mat4, Quat, Vec3, FORWARD, IDENTITY, LEFT};
 use movement::Movement;
 use shift::{Airport, Id, Shift};
-use tb_types::{Camera, Draw, Mesh, Shape};
+use tb_types::{Camera, Draw, Light, Mesh, Shape, Stroke};
+use weather::Weather;
 
 const KINDS: [WakeCategory; 4] = [WakeCategory::Light, WakeCategory::Medium, WakeCategory::Heavy, WakeCategory::Super];
 /// The order of `shapes`: these, then so many parts of each kind of aircraft, and then the airlines' names for each kind.
@@ -38,6 +42,22 @@ const BUILDINGS: usize = 5;
 const AIRCRAFT: usize = 6;
 const PARTS: usize = 6;
 const NAMES: usize = AIRCRAFT + PARTS * KINDS.len();
+/// Then the lamps of the airport and the land, the flash of the approach lights, the windows at night, and each kind's lamps.
+const LAMPS: usize = NAMES + livery::AIRLINES.len() * KINDS.len();
+const TOWNS: usize = LAMPS + 1;
+const FLASH: usize = LAMPS + 2;
+const WINDOWS: usize = LAMPS + 3;
+const ON_AIRCRAFT: usize = LAMPS + 4;
+/// Its windows, those that always burn, the red ones, the flashes, and those for landing and taxiing.
+const KINDS_OF_LAMPS: usize = 6;
+/// Lamps for landing burn below this height, in m: 10,000 ft.
+const LANDING: f64 = 3_048.0;
+/// How large an aircraft's beam is compared with the headlamps that the shader has.
+const BEAM: f64 = 5.0;
+/// And how bright.
+const BEAMS: f32 = 10.0;
+/// Lamps on the tailplane light up the airline's colours at night, so that one sees whose it is. So much brighter they are.
+const LOGO: f32 = 2.5;
 
 /// Aircraft have their wheels out below this height, in m.
 const GEAR: f64 = 600.0;
@@ -58,6 +78,11 @@ pub fn shapes(airport: &Airport) -> Vec<Shape> {
         names.extend(parts.names);
     }
     shapes.extend(names);
+    shapes.extend([lamps::airport(airport.length), lamps::land(), lamps::flash(), lamps::windows()]);
+    for kind in KINDS {
+        let lamps::OfAircraft { steady, red, flash, landing, taxi } = aircraft::lamps(kind);
+        shapes.extend([aircraft::cabin(kind), steady, red, flash, landing, taxi]);
+    }
     shapes
 }
 
@@ -68,6 +93,7 @@ pub struct Tower {
     movement: Movement,
     airport: Airport,
     tick: u64,
+    weather: Weather,
 }
 
 /// An aircraft in the picture.
@@ -78,8 +104,6 @@ pub struct Sight {
     /// Half its size in pixels, and how far away it is in m.
     pub radius: f64,
     pub away: f64,
-    /// It flies, and comes more or less towards the tower, so its landing light shows.
-    pub has_light: bool,
 }
 
 impl Tower {
@@ -90,6 +114,7 @@ impl Tower {
             movement: Movement::new(),
             airport: airport.clone(),
             tick: 0,
+            weather: weather::FINE,
         };
         // The runway from its beginning to where most have slowed down.
         tower.look = Look::towards(tower.eye(), tower.place(330.0, 0.0, 0.0));
@@ -108,6 +133,7 @@ impl Tower {
     /// Once after every step of the shift.
     pub fn watch(&mut self, shift: &Shift) {
         self.tick = shift.tick;
+        self.weather = Weather::of(shift);
         self.movement.watch(shift);
     }
 
@@ -124,6 +150,21 @@ impl Tower {
         }
     }
 
+    /// How far away one can see an aircraft, in m.
+    pub fn reach(&self) -> f64 {
+        self.weather.reach()
+    }
+
+    /// The rain that falls before the window.
+    pub fn drops(&self, lens: &Lens, share: f64) -> Vec<Stroke> {
+        self.weather.drops(lens, self.seconds(share))
+    }
+
+    /// Of the shift, for what blinks and falls.
+    fn seconds(&self, share: f64) -> f64 {
+        (self.tick as f64 + share) * flight::STEP
+    }
+
     /// Those in the picture, with the nearest one last.
     pub fn sights(&self, lens: &Lens, share: f64) -> Vec<Sight> {
         let eye = self.eye();
@@ -132,14 +173,11 @@ impl Tower {
             let Some(id) = shown.id else { continue };
             let away = shown.pose.place + vec3(0.0, 0.0, 4.0) - eye;
             let Some((pixel, scale)) = lens.pixel(away) else { continue };
-            let (east, north) = flight::direction(shown.pose.heading);
-            let is_coming = away.x * east + away.y * north < -0.5 * away.length();
             sights.push(Sight {
                 id,
                 pixel,
                 radius: 0.6 * scale * aircraft::radius(shown.kind),
                 away: away.length(),
-                has_light: shown.is_airborne && is_coming,
             });
         }
         sights.sort_by(|one, other| other.away.total_cmp(&one.away));
@@ -170,6 +208,8 @@ impl Tower {
         // The finest shadows are for the aircraft that is nearest to the middle of the picture.
         let mut focus = light::on_ground(eye, lens.forward, ground.z, NEARBY);
         let mut least = f64::INFINITY;
+        let day = self.weather.day();
+        let lit = 1.0 + LOGO * day.lamps;
         let near_shadow = far_shadow | Draw::MAPS[0];
         for shown in &shown {
             let pose = &shown.pose;
@@ -185,23 +225,94 @@ impl Tower {
                 focus = vec3(pose.place.x, pose.place.y, ground.z);
             }
             let wheels = height < GEAR;
-            for (number, turn, place, tint) in dressed(shown, wheels, self.tick, share) {
-                add(number, turn, place, tint, near_shadow);
+            for (number, turn, place, [red, green, blue, alpha]) in dressed(shown, wheels, self.tick, share) {
+                add(number, turn, place, [red * lit, green * lit, blue * lit, alpha], near_shadow);
             }
         }
-        let day = light::day();
+        // By day lamps hardly show, but in fog they are turned up.
+        let dark = day.lamps as f64;
+        let bright = [0.05 + 0.95 * dark, (3_000.0 / self.weather.visibility - 0.5).clamp(0.0, 0.7)].into_iter().fold(0.0, f64::max);
+        let on = |by: f64| [by as f32, by as f32, by as f32, lens.slope() as f32];
+        let seconds = self.seconds(share);
+        if day.shine > 0.0 {
+            add(WINDOWS, turn, ground, PLAIN, 0);
+            add(TOWNS, turn, ground, on(dark), Draw::GLASS);
+        }
+        add(LAMPS, turn, ground, on(bright), Draw::GLASS);
+        if let Some(x) = lamps::flash_at(seconds) {
+            add(FLASH, turn, self.place(x, 0.0, 0.0), on(bright), Draw::GLASS);
+        }
+        let mut beams: Vec<(f64, [f32; 16])> = Vec::new();
+        for one in &shown {
+            let Shown { pose, kind, .. } = *one;
+            let (away, height) = ((pose.place - eye).length(), pose.place.z - ground.z);
+            if !(away < FURTHEST) {
+                continue;
+            }
+            let first = ON_AIRCRAFT + KINDS_OF_LAMPS * number_of(kind);
+            let turn = turn_of(&pose);
+            let own = one.id.unwrap_or(0) as f64 * 0.37;
+            let mut burn = |number: usize, by: f64| add(first + number, turn, pose.place, on(by), Draw::GLASS);
+            burn(1, bright);
+            let is_moving = one.lamps != Lamps::Parked;
+            if is_moving && lamps::is_red(seconds, own) {
+                burn(2, 0.3 + 0.7 * dark);
+            }
+            let has_beams = one.lamps == Lamps::Flying && height < LANDING;
+            if one.lamps == Lamps::Flying && lamps::is_flash(seconds, own) {
+                burn(3, 0.4 + 0.6 * dark);
+            }
+            if has_beams {
+                burn(4, 0.4 + 0.6 * dark);
+            }
+            if is_moving && height < GEAR {
+                burn(5, 0.3 + 0.7 * dark);
+            }
+            if day.shine > 0.0 {
+                add(first, turn, pose.place, PLAIN, 0);
+            }
+            if has_beams && dark > 0.0 && height < 120.0 {
+                beams.push((away, beam(turn, pose.place - eye)));
+            }
+        }
+        beams.sort_by(|one, other| one.0.total_cmp(&other.0));
         let middles = [focus, light::on_ground(eye, lens.forward, ground.z, NEARBY), self.place(0.5 * self.airport.length, 0.0, 0.0)];
-        let light = light::light(&day, eye, middles);
+        let mut light = light::light(&day, eye, middles);
+        for (i, (_, matrix)) in beams.iter().take(Light::CARS).enumerate() {
+            light.cars[i] = *matrix;
+            light.lamps[i] = day.lamps * BEAMS;
+        }
+        let corner = ground + lamps::pools_corner(&self.airport) - eye;
+        light.pools = POOLS.map(|part| part * day.lamps);
+        light.pool_place = [corner.x as f32, corner.y as f32, (1.0 / lamps::WIDE) as f32];
         let [red, green, blue] = light.horizon;
         (Camera { view_projection: lens.matrix(), clear_colour: [red, green, blue, 1.0], light }, draws)
     }
 }
 
+/// What a white surface gets right below a mast.
+const POOLS: [f32; 3] = [1.05, 0.96, 0.80];
+
+/// From a place, seen from the eye, to an aircraft's axes, for the light that it throws ahead.
+fn beam(turn: Quat, place: Vec3) -> [f32; 16] {
+    let axes = [FORWARD, LEFT, math::UP].map(|axis| turn.rotate(axis) * (1.0 / BEAM));
+    let row = |part: fn(&Vec3) -> f64| [part(&axes[0]), part(&axes[1]), part(&axes[2]), 0.0];
+    let moved = axes.map(|axis| -axis.dot(place));
+    Mat4 { columns: [row(|axis| axis.x), row(|axis| axis.y), row(|axis| axis.z), [moved[0], moved[1], moved[2], 1.0]] }.to_f32()
+}
+
+fn number_of(kind: WakeCategory) -> usize {
+    KINDS.iter().position(|other| *other == kind).unwrap_or(1)
+}
+
+fn turn_of(pose: &Pose) -> Quat {
+    plan::yaw(pose.heading).times(Quat::about(LEFT, -pose.pitch)).times(Quat::about(FORWARD, pose.bank))
+}
+
 /// The shapes that make one aircraft, each with its turn, its place and its tint.
 fn dressed(shown: &Shown, has_wheels: bool, tick: u64, share: f64) -> Vec<(usize, Quat, Vec3, [f32; 4])> {
     let Shown { kind, code, pose, flaps, has_spoilers, .. } = *shown;
-    let turn = plan::yaw(pose.heading).times(Quat::about(LEFT, -pose.pitch)).times(Quat::about(FORWARD, pose.bank));
-    let number = KINDS.iter().position(|other| *other == kind).unwrap_or(1);
+    let (turn, number) = (turn_of(&pose), number_of(kind));
     let first = AIRCRAFT + PARTS * number;
     let mut all = vec![(first, turn, pose.place, colour_of(code)), (first + 1, turn, pose.place, PLAIN)];
     if has_wheels {
@@ -251,12 +362,12 @@ pub fn parade(airport: &Airport, meshes: &[Option<Mesh>], size: (u32, u32)) -> (
         (WakeCategory::Super, "ELS", 1_375.0, -104.0),
     ] {
         let pose = Pose { place: tower.place(x, y, 0.0), heading: airport.runway.heading + math::wrap_turn(std::f64::consts::PI + 0.12), pitch: 0.0, bank: 0.0 };
-        let shown = Shown { id: None, kind, code, pose, is_airborne: false, flaps: 1.0, has_spoilers: kind == WakeCategory::Medium };
+        let shown = Shown { id: None, kind, code, pose, is_airborne: false, flaps: 1.0, has_spoilers: kind == WakeCategory::Medium, lamps: Lamps::Parked };
         for (number, turn, place, tint) in dressed(&shown, true, 0, 0.0) {
             add(number, turn, place, tint, near);
         }
     }
-    let day = light::day();
+    let day = weather::FINE.day();
     let middle = vec3(ahead.x, ahead.y, ground.z);
     let light = light::light(&day, eye, [middle, middle, middle]);
     let [red, green, blue] = light.horizon;

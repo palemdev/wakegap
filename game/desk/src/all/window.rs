@@ -9,11 +9,8 @@ use tower::Lens;
 
 /// Behind words, which would be hard to read on a bright sky.
 const PLATE: Colour = [0.004, 0.006, 0.008, 0.86];
-const LAMP: Colour = [1.0, 0.97, 0.86, 1.0];
 /// Nobody but the chosen one has a name further away than this, in m: 12 miles.
 const FURTHEST: f64 = 22_000.0;
-/// A landing light shows from here on.
-const LIGHT_FROM: f64 = 700.0;
 
 impl Desk {
     /// Between the tower and the radar.
@@ -61,21 +58,17 @@ impl Desk {
         if self.is_outside { Some(self.tower.world(meshes, &self.lens(), self.share)) } else { None }
     }
 
-    /// Lights and names. Gives the lights, which lie below all words.
+    /// Names. Gives the rain, which lies below all words.
     pub(super) fn draw_sights(&mut self, shift: &Shift, scope: &mut Scope<'_>) -> Vec<Stroke> {
         let (scale, right) = (scale_of(self.size), self.panel_left());
         let height = self.size.1 as f64;
-        let mut lights = Vec::new();
+        let furthest = FURTHEST.min(self.tower.reach());
         self.targets.clear();
         for sight in self.tower.sights(&self.lens(), self.share) {
             let [x, y] = sight.pixel;
             let Some(craft) = shift.find(sight.id) else { continue };
-            if x < 0.0 || x > right || y < 0.0 || y > height || (sight.away > FURTHEST && self.chosen != Some(sight.id)) {
+            if x < 0.0 || x > right || y < 0.0 || y > height || (sight.away > furthest && self.chosen != Some(sight.id)) {
                 continue;
-            }
-            if sight.has_light && sight.away > LIGHT_FROM {
-                let at = [x as f32, y as f32];
-                lights.push(Stroke::new(at, at, (scale * 3.4) as f32, LAMP));
             }
             let colour = if shift.is_too_close(sight.id) {
                 WARNING
@@ -97,7 +90,7 @@ impl Desk {
             canvas.text((plate.x + pad).round(), (y - above).round(), Align::Left, capital, &text, colour);
             self.targets.push((sight.id, sight.pixel, plate));
         }
-        lights
+        self.tower.drops(&self.lens(), self.share)
     }
 
     /// Words at the edge of the picture, on a plate if one looks outside.

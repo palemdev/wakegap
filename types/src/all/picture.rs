@@ -128,6 +128,8 @@ pub enum Material {
     /// Dull by day, and shines in the dark: lamps, and the marks on gauges. `place` is how bright it is then, where 0 counts as
     /// 1, and from 0 to 1 how warm.
     Lantern = 20,
+    /// A lamp that is a point from afar, for `Draw::GLASS`. `tb_material.h` says what its vertices and its tint mean.
+    Beacon = 21,
 }
 
 /// The images that surfaces are made of, in `Backend::set_images`. `tb_backend.h` says what is in them. The numbers are
@@ -231,7 +233,7 @@ impl Draw {
     /// to come first. Ghosts in a row are one thing, whose insides don't show. A ghost hides what comes after it.
     pub const GHOST: u32 = 16;
     /// The same, with the look of glass, unless its material is `Net`, `Plain` for soft shade, `Rubber` for a mark on the
-    /// road or `Glow` for smoke. `tb_backend.h` says what each of them needs.
+    /// road, `Glow` for smoke or `Beacon` for a lamp. `tb_backend.h` says what each of them needs.
     pub const GLASS: u32 = 32;
     /// It has the holes of a sheet of `Images::Sheet`, and its colours times its own. `place` goes from 0 at the sheet's top
     /// left corner to 1. Without sheets it is solid.

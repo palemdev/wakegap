@@ -34,7 +34,7 @@ const WOOD: Finish = grass([0.028, 0.058, 0.022]);
 const ROCK: Finish = grass([0.170, 0.165, 0.150]);
 
 /// A number from 0 to 1 that belongs to a cell.
-fn chance(x: i64, y: i64, which: u64) -> f64 {
+pub(super) fn chance(x: i64, y: i64, which: u64) -> f64 {
     let mut word = (x as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ (y as u64).wrapping_mul(0xc2b2_ae3d_27d4_eb4f) ^ which.wrapping_mul(0x1656_67b1_9e37_79f9);
     word = (word ^ (word >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
     word = (word ^ (word >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
@@ -118,6 +118,40 @@ pub fn stands() -> Shape {
         }
     }
     to.finish()
+}
+
+/// Where lamps are at night, each with a number from 0 to 1: beside the houses of the villages, and in towns further away.
+pub(super) fn lit() -> Vec<(math::Vec3, f64)> {
+    let mut lit = Vec::new();
+    let count = (NEAR / SMALL) as i64;
+    for i in -count..count {
+        for j in -count..count {
+            let (x, y) = (SMALL * i as f64, SMALL * j as f64);
+            if !is_village(i, j) || !is_open(x + 0.5 * SMALL, y + 0.5 * SMALL) {
+                continue;
+            }
+            for k in 0..26 {
+                let at = |which: u64, low: f64| low + SMALL * chance(i, j, which + 4 * k);
+                lit.push((vec3(at(100, x), at(101, y), 5.0), chance(i, j, 300 + k)));
+            }
+        }
+    }
+    let far = (WIDE / LARGE) as i64;
+    for i in -far..far {
+        for j in -far..far {
+            let (x, y) = (LARGE * i as f64, LARGE * j as f64);
+            let away = x.hypot(y);
+            if away < NEAR || away > 30_000.0 || chance(i, j, 400) < 0.93 {
+                continue;
+            }
+            for k in 0..45 {
+                // Denser in the middle.
+                let side = |which: u64| 0.5 * (chance(i, j, which + 3 * k) + chance(i, j, which + 1_000 + 3 * k));
+                lit.push((vec3(x + LARGE * side(500), y + LARGE * side(501), 6.0), 0.6 + 0.4 * chance(i, j, 502 + 3 * k)));
+            }
+        }
+    }
+    lit
 }
 
 fn tree(to: &mut Builder, [x, y]: [f64; 2], size: f64, shade: f64) {

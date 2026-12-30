@@ -1,0 +1,31 @@
+[shift]
+name = Morning fog
+text = You won't see much from the tower. In fog the runway has to be free, and cleared, when the next one is 2 NM away.
+start = 4.5            # the hour
+minutes = 42           # in which aircraft come
+arrivals = 11          # an hour
+departures = 9
+tower = player
+
+# How many of each kind there are, compared with the others.
+[traffic]
+light = 2
+medium = 7
+heavy = 3
+super = 0
+
+# The wind near the ground, blended between the rows. Higher up it is stronger.
+[wind]
+columns = minute, from, knots
+0, 200, 2
+40, 220, 4
+
+# How far one can see in m, and the rain from 0 to 1.
+[sky]
+columns = minute, visibility, rain
+0, 7000, 0
+10, 1500, 0
+16, 600, 0
+36, 450, 0
+48, 1800, 0
+60, 9000, 0

@@ -4,7 +4,7 @@
 
 use super::form::{disc, Foil, Section, Tube};
 use super::mesh::{Builder, Side};
-use super::{gear, livery};
+use super::{gear, lamps, livery};
 use flight::WakeCategory;
 use math::{vec3, Vec3, FORWARD, LEFT, UP};
 use std::f64::consts::PI;
@@ -19,6 +19,7 @@ const WING: Finish = Finish::new(Material::Steel, [0.50, 0.52, 0.55]);
 const GAP: Finish = Finish::new(Material::Plastic, [0.16, 0.17, 0.18]);
 const SEAM: Finish = Finish::new(Material::Plastic, [0.36, 0.37, 0.39]);
 const PANE: Finish = Finish::new(Material::Glass, [0.02, 0.025, 0.03]);
+const LIT: Finish = Finish::new(Material::Lantern, [0.75, 0.66, 0.50]);
 const DARK: Finish = Finish::new(Material::Plastic, [0.03, 0.03, 0.035]);
 const DUCT: Finish = Finish::new(Material::Steel, [0.30, 0.31, 0.33]);
 const BLADE: Finish = Finish::new(Material::Steel, [0.24, 0.25, 0.27]);
@@ -116,6 +117,51 @@ fn rows(kind: WakeCategory) -> Rows {
     }
 }
 
+/// From the tail, which sweeps up, to the nose, which droops.
+fn hull_of(size: &Size) -> Tube {
+    let Size { length, radius, height, .. } = *size;
+    let tail = -0.53 * length;
+    let station = |share: f64, lift: f64, wide: f64| (tail + share * length, height + lift * radius, wide * radius);
+    let through = [
+        station(0.0, 0.55, 0.06), station(0.02, 0.52, 0.20), station(0.10, 0.36, 0.46), station(0.20, 0.17, 0.74), station(0.30, 0.03, 0.96),
+        station(0.34, 0.0, 1.0), station(0.60, 0.0, 1.0), station(0.88, 0.0, 1.0), station(0.92, -0.02, 0.94), station(0.955, -0.07, 0.77),
+        station(0.98, -0.14, 0.52), station(0.993, -0.185, 0.29), station(0.999, -0.205, 0.10), station(1.0, -0.21, 0.01),
+    ];
+    Tube::smooth(0.0, &through, 4)
+}
+
+/// What shines at night.
+pub fn lamps(kind: WakeCategory) -> lamps::OfAircraft {
+    let size = size(kind);
+    let Size { length, radius, height, .. } = size;
+    let (nose, tail, tube) = (0.47 * length, -0.53 * length, hull_of(&size));
+    let wing = wing(&size, 1.0);
+    let (tip, root) = (wing.at(1.0).front, wing.at(0.16).front);
+    let (top, belly) = (tube.point(nose - 0.45 * length, 0.0, 0.25), tube.point(nose - 0.33 * length, PI, 0.25));
+    lamps::of_aircraft(tip + vec3(0.1, 0.1, 0.0), top, belly, vec3(tail - 0.1, 0.0, height + 0.55 * radius), root + vec3(0.15, 0.0, 0.0), vec3(nose - 0.12 * length + 0.4, 0.0, 0.62 * height))
+}
+
+/// Its windows with the light on, a little before the dark ones.
+pub fn cabin(kind: WakeCategory) -> Shape {
+    let size = size(kind);
+    let mut to = Builder::new();
+    let (tube, rows) = (hull_of(&size), rows(kind));
+    for &row in rows.windows {
+        let angle = row.acos();
+        for (number, x) in windows_along(&size, &rows).into_iter().enumerate() {
+            for side in [1.0, -1.0] {
+                // Some blinds are down.
+                if (number * 7 + if side > 0.0 { 3 } else { 0 }) % 11 < 2 {
+                    continue;
+                }
+                let radius = size.radius;
+                tube.piece(&mut to, [x - 0.15, x + 0.15], [side * (angle - 0.21 / radius), side * (angle + 0.21 / radius)], [1, 1], 0.03, LIT);
+            }
+        }
+    }
+    to.finish()
+}
+
 pub fn parts(kind: WakeCategory) -> Parts {
     let size = size(kind);
     let (mut painted, mut hull, mut wheels, mut propeller) = (Builder::new(), Builder::new(), Builder::new(), Builder::new());
@@ -123,14 +169,7 @@ pub fn parts(kind: WakeCategory) -> Parts {
     let Size { length, radius, height, .. } = size;
     let (nose, tail) = (0.47 * length, -0.53 * length);
 
-    // From the tail, which sweeps up, to the nose, which droops.
-    let station = |share: f64, lift: f64, wide: f64| (tail + share * length, height + lift * radius, wide * radius);
-    let through = [
-        station(0.0, 0.55, 0.06), station(0.02, 0.52, 0.20), station(0.10, 0.36, 0.46), station(0.20, 0.17, 0.74), station(0.30, 0.03, 0.96),
-        station(0.34, 0.0, 1.0), station(0.60, 0.0, 1.0), station(0.88, 0.0, 1.0), station(0.92, -0.02, 0.94), station(0.955, -0.07, 0.77),
-        station(0.98, -0.14, 0.52), station(0.993, -0.185, 0.29), station(0.999, -0.205, 0.10), station(1.0, -0.21, 0.01),
-    ];
-    let tube = Tube::smooth(0.0, &through, 4);
+    let tube = hull_of(&size);
     // The belly is darker.
     const EDGE: f64 = 2.15;
     tube.build(&mut hull, [-EDGE, EDGE], 30, HULL);
@@ -195,18 +234,20 @@ pub fn parts(kind: WakeCategory) -> Parts {
     }
 }
 
+/// Where the windows of a row are, but for the doors.
+fn windows_along(size: &Size, rows: &Rows) -> Vec<f64> {
+    let (length, nose) = (size.length, 0.47 * size.length);
+    let is_near_door = |x: f64| rows.doors.iter().any(|door| (nose - door * length - x).abs() < 0.95);
+    let count = (0.68 * length / 0.95) as usize;
+    (0..count).map(|i| nose - 0.13 * length - 0.95 * i as f64).filter(|x| !is_near_door(*x)).collect()
+}
+
 /// Windows, doors and the cockpit.
 fn on_hull(to: &mut Builder, tube: &Tube, size: &Size, rows: &Rows, nose: f64) {
     let Size { length, radius, .. } = *size;
-    let is_near_door = |x: f64| rows.doors.iter().any(|door| (nose - door * length - x).abs() < 0.95);
     for &row in rows.windows {
         let angle = row.acos();
-        let count = (0.68 * length / 0.95) as usize;
-        for i in 0..count {
-            let x = nose - 0.13 * length - 0.95 * i as f64;
-            if is_near_door(x) {
-                continue;
-            }
+        for x in windows_along(size, rows) {
             for side in [1.0, -1.0] {
                 tube.piece(to, [x - 0.15, x + 0.15], [side * (angle - 0.21 / radius), side * (angle + 0.21 / radius)], [1, 1], 0.02, PANE);
             }

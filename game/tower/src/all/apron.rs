@@ -29,7 +29,7 @@ pub(super) const HALF_STRIP: f64 = 4.6;
 /// Where these strips begin and end.
 pub(super) const STRIP: [f64; 2] = [-420.0, -346.0];
 /// The terminal's face.
-const FACE: f64 = -428.0;
+pub(super) const FACE: f64 = -428.0;
 
 pub(super) fn furnish(to: &mut Builder) {
     for stand in 0..STANDS {

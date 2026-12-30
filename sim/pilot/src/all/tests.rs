@@ -16,7 +16,7 @@ fn arrival(ahead: f64, right: f64, feet: f64) -> (Flight, Pilot) {
 
 fn run(flight: &mut Flight, pilot: &mut Pilot, from: u64, ticks: u64, is_free: bool) -> Vec<Word> {
     let mut words = Vec::new();
-    let field = Field { runway: RUNWAY, is_free, may_enter: is_free, may_line_up: is_free, has_tower: false };
+    let field = Field { runway: RUNWAY, is_free, may_enter: is_free, may_line_up: is_free, has_tower: false, last_look: LAST_LOOK };
     for tick in from..from + ticks {
         pilot.act(tick, flight, &field, &mut words);
         step(&mut flight.aircraft, &flight.performance, &flight.targets, CALM);
@@ -177,7 +177,7 @@ fn hear_and_act(flight: &mut Flight, pilot: &mut Pilot, orders: &[Order]) -> Vec
     for &order in orders {
         pilot.hear(0, order);
     }
-    pilot.act(DELAY, flight, &Field { runway: RUNWAY, is_free: true, may_enter: false, may_line_up: false, has_tower: false }, &mut words);
+    pilot.act(DELAY, flight, &Field { runway: RUNWAY, is_free: true, may_enter: false, may_line_up: false, has_tower: false, last_look: LAST_LOOK }, &mut words);
     words.retain(|word| matches!(word, Word::Does(_) | Word::Refuses(..) | Word::GoesAround(Reason::Told)));
     words
 }
@@ -244,7 +244,7 @@ fn it_takes_off_once_the_runway_is_free() {
 /// Somebody plays the tower.
 fn play_tower(flight: &mut Flight, pilot: &mut Pilot, from: u64, ticks: u64, may_enter: bool, may_line_up: bool) -> Vec<Word> {
     let mut words = Vec::new();
-    let field = Field { runway: RUNWAY, is_free: may_enter, may_enter, may_line_up, has_tower: true };
+    let field = Field { runway: RUNWAY, is_free: may_enter, may_enter, may_line_up, has_tower: true, last_look: LAST_LOOK };
     for tick in from..from + ticks {
         pilot.act(tick, flight, &field, &mut words);
         step(&mut flight.aircraft, &flight.performance, &flight.targets, CALM);

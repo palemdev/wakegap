@@ -25,7 +25,13 @@
 #define TB_MATERIAL_PAVING 19 // slabs of stone, along the world's axes
 #define TB_MATERIAL_LANTERN 20 // dull by day, and shines in the dark, as TbLight.shine says. `place` is how bright it is then, where
                                // 0 counts as 1, and from 0 to 1 how warm
-#define TB_MATERIAL_COUNT 21
+#define TB_MATERIAL_BEACON 21 // for TB_DRAW_GLASS: a lamp that is a point from afar, and only adds light. All corners of its square are
+                              // at the lamp, and `place` says which corner one is: -1 to 1 across, and from
+                              // -1 or, for one with an image on wet ground, -1.8 up to 1. The colour is how bright it is, in m^2. The normal
+                              // is where it shines to, and the share of the second material how narrowly: 1 of 255 is not narrow, but says
+                              // that it has an image. The tint's alpha is the angle that a pixel covers.
+                              // If it sees all of the sky, it stands on the ground, which won't hide its lower half.
+#define TB_MATERIAL_COUNT 22
 
 // The kinds of tb_images_set.
 #define TB_IMAGES_COLOUR 0 // of surfaces

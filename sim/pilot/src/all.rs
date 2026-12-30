@@ -24,7 +24,7 @@ pub const MOST_FEET: u32 = 12_000;
 /// Who isn't on the glide path so near to the threshold is too high to land.
 const DECISION: f64 = 1.5 * MILE;
 /// So near to the threshold the runway has to be free, in m. That is some 15 s before the wheels touch.
-const LAST_LOOK: f64 = 1_000.0;
+pub const LAST_LOOK: f64 = 1_000.0;
 /// What a pilot does without being told after an approach that didn't work.
 const AROUND_FEET: f64 = 4_000.0;
 const AROUND_KNOTS: f64 = 200.0;
@@ -173,12 +173,14 @@ pub struct Field {
     pub may_line_up: bool,
     /// Somebody plays the tower, so nobody lands without a clearance.
     pub has_tower: bool,
+    /// So near to the threshold the runway has to be free, in m: `LAST_LOOK`, or more if nobody can see it.
+    pub last_look: f64,
 }
 
 /// Whether an aircraft that hasn't touched down is so near to its runway that nobody may enter it any more.
-pub fn is_about_to_land(phase: &Phase, position: math::Vec3) -> bool {
+pub fn is_about_to_land(phase: &Phase, position: math::Vec3, last_look: f64) -> bool {
     match phase {
-        Phase::GlidePath(runway) => runway.seen(position).0 < LAST_LOOK,
+        Phase::GlidePath(runway) => runway.seen(position).0 < last_look,
         Phase::Flare(_) => true,
         _ => false,
     }
@@ -390,8 +392,8 @@ fn why_around(flight: &Flight, field: &Field, may_land: bool) -> Option<Reason> 
     let (ahead, _) = field.runway.seen(flight.aircraft.position);
     match flight.aircraft.phase {
         Phase::Localiser(_) if ahead < DECISION => Some(Reason::TooHigh),
-        Phase::GlidePath(_) if ahead < LAST_LOOK && !field.is_free => Some(Reason::RunwayOccupied),
-        Phase::GlidePath(_) if ahead < LAST_LOOK && field.has_tower && !may_land => Some(Reason::NotCleared),
+        Phase::GlidePath(_) if ahead < field.last_look && !field.is_free => Some(Reason::RunwayOccupied),
+        Phase::GlidePath(_) if ahead < field.last_look && field.has_tower && !may_land => Some(Reason::NotCleared),
         _ => None,
     }
 }

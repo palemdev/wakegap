@@ -456,6 +456,55 @@ static void test_net(void) {
     CHECK_CODE(TB_OK, tb_gfx_mesh_destroy(grey));
 }
 
+// A red lamp 50 m ahead in the dark, which is bright in the pixel where it is and gone 13 pixels away.
+static void test_beacon(const char *out_dir) {
+    const float black[4] = {0, 0, 0, 1};
+    TbCamera camera = camera_create(WIDTH, HEIGHT);
+    memset(&camera.light, 0, sizeof camera.light);
+    Image image = image_create(WIDTH, HEIGHT);
+    int32_t wall = square_create(black);
+    const struct {
+        int16_t to;     // the camera, or away from it
+        uint32_t share; // 0 shines everywhere, 1 also has an image on wet ground, and 200 is narrow
+        float wetness, wall;
+        bool is_lit, is_mirrored;
+    } looks[] = {
+        {-32767, 0, 0, 60, true, false},   {32767, 0, 0, 60, true, false},  {-32767, 200, 0, 60, true, false}, {32767, 200, 0, 60, false, false},
+        {-32767, 0, 1, 60, true, false},   {-32767, 1, 0, 60, true, false}, {-32767, 1, 1, 60, true, true},    {-32767, 0, 0, 20, false, false},
+    };
+    for (size_t look = 0; look < sizeof looks / sizeof *looks; look++) {
+        const float foot = looks[look].share == 1 ? -1.8f : -1;
+        const float corners[4][2] = {{-1, foot}, {1, foot}, {1, 1}, {-1, 1}};
+        TbVertex vertices[4];
+        for (int i = 0; i < 4; i++) {
+            vertices[i] = (TbVertex){
+                .colour = {1, 0, 0},
+                .place = {corners[i][0], corners[i][1]},
+                .packed_normal = {looks[look].to, 0},
+                .surface = looks[look].share << 24 | TB_MATERIAL_RUBBER << 16 | TB_MATERIAL_BEACON,
+            };
+        }
+        int32_t lamp = tb_gfx_mesh_create(vertices, 4, (uint32_t[]){0, 1, 2, 0, 2, 3}, 6);
+        CHECK(lamp >= 0);
+        camera.light.wetness = looks[look].wetness;
+        TbDraw draws[] = {draw_at(wall, (float[]){1, 99, 99}, (float[]){looks[look].wall, 0, 0}, WHITE), draw_at(lamp, ONE, (float[]){50, 0, 0}, (float[]){1, 1, 1, 1.0f / 300})};
+        draws[1].flags = TB_DRAW_GLASS;
+        CHECK_CODE(TB_OK, draw(&(TbScene){&camera, draws, 2, NULL, 0, NULL, 0, NULL, 0, NULL, NULL, 0, NULL, 0, NULL, 0, NULL}, &image));
+        const uint8_t *middle = &image.rgba[(180 * WIDTH + 320) * 4], *below = &image.rgba[(186 * WIDTH + 320) * 4];
+        CHECK((middle[0] > 200) == looks[look].is_lit && (looks[look].is_lit || middle[0] == 0));
+        CHECK(middle[1] < 100 && middle[2] < 100);
+        CHECK((below[0] > image.rgba[(173 * WIDTH + 320) * 4] + 10) == looks[look].is_mirrored);
+        image_expect(&image, 320 + 40, 180, 0, 0, 0, 0);
+        image_expect(&image, 320, 180 - 40, 0, 0, 0, 0);
+        if (looks[look].is_mirrored) {
+            image_save(&image, out_dir, "beacon");
+        }
+        CHECK_CODE(TB_OK, tb_gfx_mesh_destroy(lamp));
+    }
+    free(image.rgba);
+    CHECK_CODE(TB_OK, tb_gfx_mesh_destroy(wall));
+}
+
 // Plates straight ahead, one after the other, whose light can be worked out by hand.
 static void test_materials(void) {
     const float colour[3] = {0.5f, 0.3f, 0.1f};
@@ -1813,6 +1862,7 @@ int main(int argc, char **argv) {
     test_below_car(argv[2]);
     test_see_through(argv[2]);
     test_net();
+    test_beacon(argv[2]);
     test_materials();
     test_haze(argv[2]);
     test_images();

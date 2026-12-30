@@ -136,6 +136,35 @@ fn duty(table: &mut Table, seconds: u64, order: Order, is_outside: bool) {
     }
 }
 
+/// Out of the tower in one of the shifts with weather, after so many seconds.
+fn weather(table: &mut Table, number: usize, seconds: u64, by: [i32; 2], notches: f32) {
+    run(table, number, seconds, true);
+    table.desk.look_outside(true);
+    look_at(table, by, notches);
+}
+
+/// Somebody lands on the wet runway at night, near by.
+fn touchdown(table: &mut Table) {
+    run(table, 5, 1500, true);
+    table.desk.look_outside(true);
+    let mut controller = Controller::new();
+    let Some(shift) = &mut table.shift else { return };
+    while !shift.is_over() && !shift.craft.iter().any(|craft| matches!(craft.flight.aircraft.phase, Phase::Flare(_))) {
+        for (id, order) in controller.think(shift) {
+            shift.instruct(id, order);
+        }
+        shift.step();
+        table.desk.watch(shift);
+    }
+    let Some(craft) = shift.craft.iter().find(|craft| matches!(craft.flight.aircraft.phase, Phase::Flare(_))) else { return };
+    table.desk.choose(craft.id);
+    table.desk.follow(shift);
+    table.desk.handle(&Event::MouseWheel { x: 0.0, y: 7.0 }, shift, &mut Vec::new());
+    for _ in 0..100 {
+        table.desk.pass(0.05, shift, &mut Vec::new());
+    }
+}
+
 /// Drags the view by so many pixels, and turns the wheel.
 fn look_at(table: &mut Table, by: [i32; 2], notches: f32) {
     let Some(shift) = &table.shift else { return };
@@ -216,6 +245,12 @@ pub fn picture(shaders: &str, path: &str, what: &str) -> Result<(), String> {
         "ground" => duty(&mut table, 1200, Order::Taxi, true),
         "queue" => duty(&mut table, 1300, Order::TakeOff, true),
         "land" => duty(&mut table, 900, Order::Land, false),
+        "dusk" => weather(&mut table, 5, 420, [0, 0], 0.0),
+        "night" => weather(&mut table, 5, 1500, [-200, 0], 0.0),
+        "rain" => weather(&mut table, 5, 2280, [3000, 100], 0.0),
+        "fog" => weather(&mut table, 6, 1320, [-200, 0], 0.0),
+        "dawn" => weather(&mut table, 6, 3000, [2800, 100], 0.0),
+        "beam" => touchdown(&mut table),
         "report" => {
             run(&mut table, 2, 7200, false);
             table.pass(0.0);

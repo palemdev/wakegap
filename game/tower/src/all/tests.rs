@@ -23,7 +23,7 @@ fn projected(lens: &Lens, away: Vec3) -> ([f64; 2], f64) {
 #[test]
 fn every_shape_is_whole() {
     let shapes = shapes(&moorfeld().unwrap());
-    assert!(shapes.len() == NAMES + livery::AIRLINES.len() * KINDS.len());
+    assert!(shapes.len() == ON_AIRCRAFT + KINDS_OF_LAMPS * KINDS.len());
     for (i, shape) in shapes.iter().enumerate() {
         // Only the propellers of jets are missing.
         assert!(shape.indices.is_empty() == (i >= AIRCRAFT + PARTS && i < NAMES && (i - AIRCRAFT) % PARTS == 3));
@@ -194,7 +194,7 @@ fn the_binoculars_follow_until_it_is_gone() {
 /// The sun is in the south-west in the afternoon.
 #[test]
 fn the_sun_is_where_it_belongs() {
-    let sun = light::day().sun;
+    let sun = weather::FINE.day().sun;
     assert!(sun.x < -0.3 && sun.y < -0.1 && sun.z > 0.4);
 }
 
@@ -216,6 +216,90 @@ fn shapes_are_small_enough() {
         let first = AIRCRAFT + PARTS * number;
         assert!(shapes[first..first + PARTS].iter().map(triangles).sum::<usize>() < 26_000);
     }
-    assert!(shapes[NAMES..].iter().all(|shape| !shape.indices.is_empty() && triangles(shape) < 1_500));
+    assert!(shapes[NAMES..LAMPS].iter().all(|shape| !shape.indices.is_empty() && triangles(shape) < 1_500));
     assert!(triangles(&shapes[BUILDINGS]) < 110_000);
+    assert!(shapes[LAMPS..ON_AIRCRAFT].iter().map(triangles).sum::<usize>() < 16_000);
+}
+
+/// All corners of a lamp's square are at the lamp, so it needs its place on the square.
+#[test]
+fn lamps_are_squares_around_a_point() {
+    let shapes = shapes(&moorfeld().unwrap());
+    let of_aircraft = (0..KINDS.len()).flat_map(|kind| (1..KINDS_OF_LAMPS).map(move |part| ON_AIRCRAFT + KINDS_OF_LAMPS * kind + part));
+    for number in [LAMPS, TOWNS, FLASH].into_iter().chain(of_aircraft) {
+        for corners in shapes[number].vertices.chunks(4) {
+            assert!(corners.len() == 4 && corners.iter().all(|corner| corner.position == corners[0].position));
+            assert!(corners[0].place[0] == -1.0 && corners[2].place == [1.0, 1.0]);
+        }
+    }
+}
+
+fn some_weather() -> Vec<Weather> {
+    let mut all = Vec::new();
+    for half_hour in 0..49 {
+        for visibility in [50.0, 500.0, 5_000.0, shift::CLEAR] {
+            for rain in [0.0, 0.5, 1.0] {
+                all.push(Weather { hour: 0.5 * half_hour as f64, visibility, rain, wetness: rain, wind: vec3(8.0, -5.0, 0.0) });
+            }
+        }
+    }
+    all
+}
+
+#[test]
+fn any_weather_has_light_that_can_be_drawn() {
+    for weather in some_weather() {
+        let day = weather.day();
+        let colours = [day.sun_colour, day.horizon, day.middle, day.zenith, day.glow, day.from_above, day.from_below, day.trees, day.land, day.clouds];
+        assert!(colours.iter().flatten().all(|part| part.is_finite() && *part >= 0.0));
+        assert!([day.haze_density, day.veil, day.wetness, day.lamps, day.stars].iter().all(|part| part.is_finite() && *part >= 0.0));
+        assert!((day.sun.length() - 1.0).abs() < 1e-3);
+        assert!(weather.reach() >= weather.visibility);
+    }
+}
+
+#[test]
+fn fog_hides_the_sun_and_the_far_end() {
+    let fog = Weather { visibility: 400.0, ..weather::FINE }.day();
+    let fine = weather::FINE.day();
+    assert!(fog.sun_colour[0] < 0.2 * fine.sun_colour[0] && fog.haze_density > 50.0 * fine.haze_density);
+    let night = Weather { hour: 0.0, ..weather::FINE }.day();
+    assert!(night.lamps > 0.9 && fine.lamps < 0.1 && night.stars > 0.0 && night.horizon[2] < 0.1 * fine.horizon[2]);
+}
+
+#[test]
+fn rain_falls_before_the_window_only_when_it_rains() {
+    let tower = tower();
+    let lens = Lens::new(&tower.look, SIZE, SIZE.0 as f64);
+    for weather in some_weather() {
+        let drops = weather.drops(&lens, 1234.5);
+        assert!(drops.is_empty() == (weather.rain == 0.0));
+        assert!(drops.iter().all(|drop| [drop.x0, drop.y0, drop.x1, drop.y1, drop.width].iter().chain(&drop.colour).all(|part| part.is_finite())));
+    }
+}
+
+#[test]
+fn the_flash_runs_towards_the_threshold() {
+    let mut last = f64::NEG_INFINITY;
+    for i in 0..40 {
+        let Some(x) = lamps::flash_at(0.01 * i as f64) else { continue };
+        assert!(x >= last && (-900.0..0.0).contains(&x));
+        last = x;
+    }
+    assert!(last == -30.0 && lamps::flash_at(0.45).is_none());
+}
+
+/// All sizes of the image have to be there, in blocks of 4 pixels by 4.
+#[test]
+fn the_light_on_the_ground_is_brightest_on_the_apron() {
+    let airport = moorfeld().unwrap();
+    let pools = pools(&airport);
+    let side = pools.side as usize;
+    assert!(pools.bytes.len() > side * side && pools.bytes[..side * side].iter().any(|part| *part > 100));
+    let at = |x: f64, y: f64| {
+        let place = plan::turn_of(&airport.runway).rotate(vec3(x, y, 0.0)) - lamps::pools_corner(&airport);
+        let pixel = |part: f64| (part / lamps::WIDE * side as f64) as usize;
+        pools.bytes[pixel(place.y) * side + pixel(place.x)]
+    };
+    assert!(at(plan::stand(4), plan::STAND) > 60 && at(1_400.0, 0.0) < 20);
 }

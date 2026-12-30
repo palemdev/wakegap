@@ -54,6 +54,30 @@ void main() {
         out_colour = vec4(vec3(0.0), clamp(solid * ribs * edge, 0.0, 1.0) * exp(-far * frame.sun.w));
         return;
     }
+    if (KIND == 2 && material == TB_MATERIAL_BEACON) {
+        // `place` is the lamp itself, at each corner. In pixels from it:
+        float scale = max(12.0 * solid * far, 0.4) / max(solid * far, 1e-9);
+        vec2 from_it = on_sheet * scale;
+        float away = length(from_it), through = exp(-far * frame.sun.w);
+        float narrow = 40.0 * over * over;
+        float aimed = over > 0.0 ? pow(max(dot(normalize(world_normal), -direction), 0.0), narrow) : 1.0;
+        // What a pixel gets of it. Twice the light looks only a little larger.
+        float power = max(max(colour.r, colour.g), max(colour.b, 1e-6));
+        float all = power * aimed / max(square(solid * far), 1e-12);
+        float bright = all * through;
+        float peak = 1.0 - exp(-1.6 * bright), wide = min(0.75 + 0.42 * log2(1.0 + bright), 5.0);
+        float shown = peak * exp(-square(away / wide));
+        // A bright one dazzles, and in fog there is a glow around it.
+        float skirt = max(1.0 - away / scale, 0.0);
+        shown += square(skirt) * skirt * (0.10 * peak * smoothstep(1.0, 40.0, bright) + 0.35 * (1.0 - through) * (1.0 - exp(-0.5 * bright)));
+        if (over > 0.0 && over < 0.01 && on_sheet.y < 0.0) {
+            // On wet asphalt it has an image towards whoever sees it, which gets wider and ends softly.
+            float down = min(-on_sheet.y / 1.8, 1.0);
+            shown += 0.20 * frame.wet.x * peak * exp(-square(from_it.x / (1.0 + 2.5 * down))) * square(square(1.0 - down));
+        }
+        out_colour = vec4(fitted(colour.rgb / power * shown), 0.0);
+        return;
+    }
     if (KIND == 2 && material == TB_MATERIAL_GLOW) {
         // A piece of smoke or dust: `colour` has its kind, a number of its own and the height of the ground.
         float round_it = length(on_sheet);

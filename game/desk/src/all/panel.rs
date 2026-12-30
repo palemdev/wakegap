@@ -56,14 +56,14 @@ impl Desk {
     /// The whole picture. What the mouse hits goes by the last one.
     pub fn draw(&mut self, shift: &Shift, sheet: &Sheet) -> (Vec<Stroke>, Vec<Quad>) {
         let mut scope = Scope::new(self.view(), sheet, self.letters);
-        let lights = if self.is_outside { self.draw_sights(shift, &mut scope) } else { Vec::new() };
+        let rain = if self.is_outside { self.draw_sights(shift, &mut scope) } else { Vec::new() };
         if !self.is_outside {
             self.draw_radar(shift, &mut scope);
         }
         self.draw_notes(shift, &mut scope);
         self.draw_panel(shift, scope.canvas());
         let (mut strokes, quads) = scope.into_parts();
-        strokes.extend(lights);
+        strokes.extend(rain);
         (strokes, quads)
     }
 
@@ -106,6 +106,8 @@ impl Desk {
             more = format!("{more}{}Left the airspace {}", if more.is_empty() { "" } else { "   " }, shift.lost);
         }
         panel.text(EDGE, 108.0, Align::Left, 12.0, &more, WARNING);
+        let colour = if shift.is_low_visibility() { AMBER } else { QUIET };
+        panel.text(EDGE + INNER, 108.0, Align::Right, 10.0, &weather(shift, more.is_empty()), colour);
         let is_used = shift.has_tower && !shift.runway_uses().is_empty();
         let mut runway_line = format!("Runway {}", shift.airport.runway_name);
         if shift.has_tower {
@@ -199,6 +201,26 @@ impl Desk {
             panel.text(EDGE, ORDERS + 204.0, Align::Left, 10.0, &format!("Not yet: {why}"), AMBER);
         }
     }
+}
+
+/// The time of day, and what there is to see. With enough room also what fog changes.
+fn weather(shift: &Shift, has_room: bool) -> String {
+    let (minutes, sky) = ((shift.hour() * 60.0) as u32, shift.sky());
+    let far = match sky.visibility {
+        far if far >= 10_000.0 => String::from("clear"),
+        far if far >= 2_000.0 => format!("{:.0} km", far / 1_000.0),
+        far => format!("{:.0} m", (far / 50.0).round() * 50.0),
+    };
+    let what = if shift.is_low_visibility() {
+        format!("fog, {far}{}", if has_room { ", runway free by 2 NM" } else { "" })
+    } else if sky.rain >= 0.1 {
+        format!("rain, {far}")
+    } else if shift.wetness() > 0.3 {
+        format!("wet runway, {far}")
+    } else {
+        far
+    };
+    format!("{:02}:{:02}, {what}", minutes / 60, minutes % 60)
 }
 
 /// The last calls, with the newest at the bottom.

@@ -60,3 +60,10 @@ Cover and screenshots are in [assets/itch](../assets/itch). They are pictures th
 > **Something wrong?** Write a comment with what happened and the version from `README.txt`. The game sends nothing by itself.
 >
 > The airport, the airlines and the aircraft are made up. The code, the texts, the logo and the shapes were made with the help of AI.
+
+## For the next release
+
+These changes to the text belong with a release that has the night, rain and fog, once the owner approves it:
+
+- "Five shifts" becomes "Seven shifts", and "In the last one you also run the tower" becomes "In the last three you also run the tower, by day, on a rainy night and in fog".
+- "Night, rain, fog and" goes from "Still missing".

@@ -149,7 +149,7 @@ impl Controller {
         let Some(ahead) = before.and_then(|id| shift.find(id)) else { return f64::MAX };
         let mut gap = needed_gap(shift, craft, miles_behind(ahead, craft));
         if shift.has_tower {
-            gap = gap.max(times::ROLL_OUT_TO_EXIT + times::LAST_LOOK);
+            gap = gap.max(times::roll_out(shift) + times::last_look(shift));
         }
         if is_wide {
             gap = gap.max(needed_for_take_off(shift));
@@ -324,7 +324,7 @@ impl Controller {
         }
         for &id in &self.sequence {
             if let Some(next) = shift.find(id) {
-                if self.seconds_left(shift, next) < vacated + needed_for_take_off(shift) - if shift.has_tower { times::ROLL_OUT_TO_EXIT } else { times::ROLL_OUT } {
+                if self.seconds_left(shift, next) < vacated + times::needed_after_that(shift) {
                     return;
                 }
             }
@@ -363,7 +363,7 @@ impl Controller {
         }
         let next = shift.craft.iter().filter(|craft| craft.waits_for() == Some(Order::Land)).map(|craft| (place(shift, craft).0, craft.id));
         if let Some((ahead, id)) = next.min_by(|one, other| one.0.total_cmp(&other.0)) {
-            if ahead < CLEARS_FROM {
+            if ahead < CLEARS_FROM + (shift.last_look() - pilot::LAST_LOOK) / MILE {
                 orders.push((id, Order::Land));
             }
         }

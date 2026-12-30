@@ -2,7 +2,7 @@
 
 A realistic air traffic control game with its own engine, to be written in [Rattle](https://github.com/anthropics/rattle). You guide aircraft in on the radar and run the tower of one airport.
 
-**Status:** five shifts can be played, with the mouse or typed orders. In the later ones, arrivals and departures share a runway between high ground, with wind and with the wake of heavy aircraft. From the tower you can watch them land and take off in 3D, and in the last shift you also clear them to land and guide them between stand and runway. Night, rain, fog and voices are still missing. [docs/PLAN.md](docs/PLAN.md) has the plan, [docs/trials](docs/trials) what was tried first, and [docs/concept.html](docs/concept.html) a drawing of the main screen.
+**Status:** seven shifts can be played, with the mouse or typed orders. In the later ones, arrivals and departures share a runway between high ground, with wind and with the wake of heavy aircraft. From the tower you can watch them land and take off in 3D, and in the last three shifts you also clear them to land and guide them between stand and runway, by day, on a rainy night and in fog. Voices are still missing. The release on itch.io doesn't have the night, rain and fog yet. [docs/PLAN.md](docs/PLAN.md) has the plan, [docs/trials](docs/trials) what was tried first, and [docs/concept.html](docs/concept.html) a drawing of the main screen.
 
 ## Playing
 
@@ -44,6 +44,8 @@ Behind heavy aircraft the distance is greater, from 4 to 8 NM by [ICAO's table](
 The radar looks a minute ahead: a dashed amber line joins two aircraft that will get too close if nobody acts. Between two on final, it says how many miles there are and how many there have to be: `5.2 / 5`. A departure in the list shows how far out the next arrival is.
 
 The view out of the tower shows the same shift, and the panel with the orders stays beside it. In the first four shifts, aircraft that taxi there are only a picture: the shift is done with them once they have slowed down.
+
+Time of day and weather are at the top of the panel. On a wet runway aircraft take longer to slow down. Once one sees less than 1,000 m, the runway has to be free, and the next aircraft cleared, when it is 2 NM away instead of 1,000 m, or it goes around.
 
 In the fifth, "Tower and ground", they are real, and nobody lands, takes off or taxis from a stand without your word. Who has no clearance to land goes around. The panel says who has the runway. You may let one line up behind another that rolls out or takes off, but any other two on the runway at once are a mistake, "Runway given twice", from the moment you say it.
 

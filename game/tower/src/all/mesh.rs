@@ -1,7 +1,7 @@
 //! Puts shapes together from flat, round and smooth pieces.
 
 use math::{vec3, Quat, Vec3, FORWARD, IDENTITY, UP, ZERO};
-use tb_types::{Finish, Material, Shape};
+use tb_types::{Finish, Material, Shape, Vertex};
 
 pub(super) struct Builder {
     shape: Shape,
@@ -53,6 +53,13 @@ impl Builder {
         let index = self.shape.vertices.len() as u32;
         self.shape.vertices.push(finish.seeing(finish.open * self.open).vertex(position, normal));
         index
+    }
+
+    /// Changes what `vertex` added last.
+    pub fn change_last(&mut self, change: impl FnOnce(Vertex) -> Vertex) {
+        if let Some(vertex) = self.shape.vertices.last_mut() {
+            *vertex = change(*vertex);
+        }
     }
 
     /// Two triangles, with the corners in order around it.

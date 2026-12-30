@@ -14,7 +14,7 @@ use tb_types::{
 /// Each struct's size, then its fields' offsets, and in the end the flags and the materials, in the order of `layout.c`.
 ///
 /// A constant, since `offset_of!` in a function has no proof.
-pub const LAYOUT: [usize; 194] = [
+pub const LAYOUT: [usize; 195] = [
     size_of::<RawConfig>(),
     offset_of!(RawConfig, width),
     offset_of!(RawConfig, height),
@@ -202,6 +202,7 @@ pub const LAYOUT: [usize; 194] = [
     Material::Water as usize,
     Material::Paving as usize,
     Material::Lantern as usize,
+    Material::Beacon as usize,
     Quality::Low as usize,
     Quality::Medium as usize,
     Quality::High as usize,

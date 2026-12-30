@@ -479,3 +479,93 @@ fn a_departure_takes_an_aircraft_that_has_landed() {
     // The one that landed was medium, and the timetable's heavy one goes with it.
     assert!(shift.parked.is_empty() && shift.find(7).is_some_and(|craft| craft.flight.performance == MEDIUM && craft.call.number == 30));
 }
+
+#[test]
+fn the_sky_changes_evenly_between_its_rows() {
+    let skies = [Sky { second: 60.0, visibility: 10_000.0, rain: 0.0 }, Sky { second: 120.0, visibility: 1_000.0, rain: 1.0 }];
+    let at = |second| sky::sky_at(&skies, second);
+    assert!(at(0.0).visibility == 10_000.0 && at(500.0).visibility == 1_000.0 && at(500.0).rain == 1.0);
+    assert!((at(90.0).rain - 0.5).abs() < 1e-9 && at(90.0).visibility < 2_000.0);
+    assert!((60..120).all(|second| at(second as f64 + 1.0).visibility <= at(second as f64).visibility));
+    assert!(sky::sky_at(&[], 7.0) == Sky { second: 7.0, visibility: CLEAR, rain: 0.0 });
+}
+
+#[test]
+fn broken_skies_are_refused_with_the_line() {
+    let good = SHIFTS[5];
+    let line = |text: &str| plan(text).map_err(|error| error.line).err();
+    assert!(line(good).is_none());
+    for (row, broken) in [("16, 600, 0", "16, 0, 0"), ("16, 600, 0", "16, nan, 0"), ("16, 600, 0", "16, 600, 1.1"), ("16, 600, 0", "10, 600, 0"), ("start = 4.5", "start = 25")] {
+        let number = good.lines().position(|one| one.starts_with(row)).map(|i| i + 1);
+        assert!(number.is_some() && line(&good.replace(row, broken)) == number);
+    }
+}
+
+fn in_weather(timetable: &[Planned], visibility: f64, rain: f64) -> Shift {
+    with_tower(timetable).with_sky(12.0, &[Sky { second: 0.0, visibility, rain }])
+}
+
+/// Cleared, and how far the only aircraft rolls until it is as slow as somebody who taxies.
+fn roll(rain: f64) -> f64 {
+    let mut shift = in_weather(&[arrival(1, 60, 20, 3000)], CLEAR, rain);
+    run(&mut shift, 1);
+    shift.instruct(0, Order::Approach);
+    run(&mut shift, 200);
+    shift.instruct(0, Order::Land);
+    let mut from = None;
+    for _ in 0..1_000 * SECOND {
+        shift.step();
+        let aircraft = &shift.craft[0].flight.aircraft;
+        if matches!(aircraft.phase, Phase::Ground(_)) {
+            let from = *from.get_or_insert(aircraft.position);
+            if aircraft.airspeed < 35.0 {
+                return (aircraft.position - from).length();
+            }
+        }
+    }
+    f64::NAN
+}
+
+#[test]
+fn a_wet_runway_takes_longer() {
+    let (dry, wet) = (roll(0.0), roll(0.8));
+    assert!(wet > 1.3 * dry && wet < 1.8 * dry);
+}
+
+/// How far from the threshold it goes around without a clearance.
+fn turns_away(visibility: f64) -> f64 {
+    let mut shift = in_weather(&[arrival(1, 60, 20, 3000)], visibility, 0.0);
+    run(&mut shift, 1);
+    shift.instruct(0, Order::Approach);
+    while shift.gone_around == 0 && shift.tick < 1_000 * SECOND {
+        shift.step();
+    }
+    (shift.craft[0].flight.aircraft.position - shift.airport.runway.threshold).length()
+}
+
+#[test]
+fn in_fog_one_has_to_be_cleared_two_miles_before() {
+    let (fine, fog) = (turns_away(CLEAR), turns_away(400.0));
+    assert!((fine - LAST_LOOK).abs() < 50.0 && (fog - LOW_LAST_LOOK).abs() < 50.0);
+}
+
+#[test]
+fn rules_do_not_change_for_whoever_is_near() {
+    let mut weather = Weather::new(6.0, &[Sky { second: 0.0, visibility: 5_000.0, rain: 0.0 }, Sky { second: 10.0, visibility: 500.0, rain: 0.0 }]);
+    weather.pass(20, true);
+    assert!(!weather.is_low && weather.now.visibility == 500.0);
+    weather.pass(21, false);
+    assert!(weather.is_low);
+}
+
+#[test]
+fn the_same_shift_again_has_the_same_weather() {
+    let mut shift = Shift::load(4, 3).unwrap();
+    assert!(shift.hour() == 19.6);
+    let first = shift.again();
+    run(&mut shift, 1_500);
+    assert!(shift.wetness() > 0.9);
+    assert!(shift.sky().rain > 0.4 && shift.hour() > 20.0);
+    assert!(first.sky().rain == 0.0);
+    assert!(shift.again() == first);
+}

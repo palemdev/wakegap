@@ -18,14 +18,16 @@ tools/rbuild test --test_tag_filters=-gpu //... >target/tests.txt 2>&1 & tests=$
 SDL_AUDIO_DRIVER=dummy timeout 100 tools/offscreen --beside bash -c '
     set -e
     pictures=()
-    for what in start shift both typing drag final soon close paused over report tower landing apron hills near ground queue land parade; do
+    for what in start shift both typing drag final soon close paused over report tower landing apron hills near ground queue land parade dusk night rain beam fog dawn; do
         bazel-bin/game/game bazel-bin/backend/shaders --picture target/$what.ppm $what & pictures+=($!)
     done
     for picture in "${pictures[@]}"; do wait "$picture"; done
     bazel-bin/game/game bazel-bin/backend/shaders --frames 60
     bazel-bin/game/game bazel-bin/backend/shaders --shift 2 --fullscreen --frames 300
     bazel-bin/game/game bazel-bin/backend/shaders --shift 3 --after 1180 --tower --fullscreen --frames 300
-    bazel-bin/game/game bazel-bin/backend/shaders --shift 4 --after 1300 --tower --fullscreen --frames 300' >target/pictures.txt 2>&1 & pictures=$!
+    bazel-bin/game/game bazel-bin/backend/shaders --shift 4 --after 1300 --tower --fullscreen --frames 300
+    bazel-bin/game/game bazel-bin/backend/shaders --shift 5 --after 1500 --tower --fullscreen --frames 300
+    bazel-bin/game/game bazel-bin/backend/shaders --shift 6 --after 1300 --tower --fullscreen --frames 300' >target/pictures.txt 2>&1 & pictures=$!
 failed=0
 for name in verdict flight shift shifts speed stock judge tests pictures; do
     if wait "${!name}"; then

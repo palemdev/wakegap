@@ -6,6 +6,7 @@ mod airport;
 mod files;
 mod foresight;
 mod judging;
+mod sky;
 mod surface;
 #[cfg(test)]
 mod tests;
@@ -16,15 +17,17 @@ pub use airport::{Airport, CallSign, Gate, HighGround, Planned, Way, EDGE, FIRST
 pub use files::{aircraft, airport, fleet, moorfeld, plan, Plan, SHIFTS};
 pub use foresight::{Gap, Looming};
 pub use judging::{miles_behind, seconds_behind, Kind};
+pub use sky::{Sky, AFTERNOON, CLEAR};
 pub use surface::{on_stand, Parked};
 pub use timetable::{timetable, Fleet};
 pub use wind::{spoken, Wind};
 
-use flight::{Aircraft, Flight, Phase, Runway, Targets, Traffic, Turn, WakeCategory};
+use flight::{Aircraft, Flight, Performance, Phase, Runway, Targets, Traffic, Turn, WakeCategory};
 use ground::Taxi;
 use math::{vec3, wrap_half, wrap_turn, Vec3};
 use occupancy::{Report, Use};
-use pilot::{feet_of, is_about_to_land, Called, Field, Order, Pilot, Told, Word, DEGREE, FOOT, KNOT, MILE};
+use pilot::{feet_of, is_about_to_land, Called, Field, Order, Pilot, Told, Word, DEGREE, FOOT, KNOT, LAST_LOOK, MILE};
+use sky::Weather;
 use std::f64::consts::PI;
 
 /// The ticks of a second.
@@ -49,6 +52,12 @@ const BESIDE_GATE: f64 = 15.0 * DEGREE;
 const LAST_PART: f64 = 10.0 * MILE;
 const LAST_SECONDS: f64 = 255.0;
 const FIRST_SPEED: f64 = 240.0 * KNOT;
+
+/// In low visibility the runway has to be free, and cleared, from so far away, in m: 2 NM. Whoever stands beside the runway
+/// would bend the beam that leads down to it, and nobody can see whether it is free.
+const LOW_LAST_LOOK: f64 = 2.0 * MILE;
+/// Rules don't change for whoever is nearer than this on the glide path, in m.
+const SETTLED: f64 = 3.0 * MILE;
 
 /// Counts aircraft from 0 on, in the order in which they come. No two of a shift share one.
 pub type Id = u32;
@@ -152,6 +161,7 @@ pub struct Shift {
     /// Every order with its tick. With these and the timetable, `replay` gives the same shift.
     pub orders: Vec<(u64, Id, Order)>,
     winds: Vec<Wind>,
+    weather: Weather,
     /// Somebody plays the tower: aircraft taxi, and nobody lands without a clearance.
     pub has_tower: bool,
     pub parked: Vec<Parked>,
@@ -183,6 +193,7 @@ impl Shift {
         let fleet = fleet().map_err(|error| format!("an aircraft's file, {error}"))?;
         let timetable = timetable(&plan, &airport, &fleet, seed);
         let shift = Shift::new(airport, &timetable, &plan.winds);
+        let shift = shift.with_sky(plan.start, &plan.skies);
         Ok(if plan.has_tower { shift.with_tower() } else { shift })
     }
 
@@ -202,6 +213,7 @@ impl Shift {
             done: Vec::new(),
             orders: Vec::new(),
             winds: winds.to_vec(),
+            weather: Weather::new(AFTERNOON, &[]),
             has_tower: false,
             parked: Vec::new(),
             uses: Vec::new(),
@@ -221,9 +233,44 @@ impl Shift {
         self
     }
 
+    /// The same one, but it begins at this hour, from 0 to 24, and has this weather, in the order of its times. Only before its
+    /// first step.
+    pub fn with_sky(mut self, start: f64, skies: &[Sky]) -> Shift {
+        self.weather = Weather::new(start, skies);
+        self
+    }
+
+    /// The hour now, from 0 to 24.
+    pub fn hour(&self) -> f64 {
+        (self.weather.start + self.tick as f64 / (3600 * SECOND) as f64) % 24.0
+    }
+
+    pub fn sky(&self) -> Sky {
+        self.weather.now
+    }
+
+    /// How wet the runway is, from 0 to 1, and how much of its braking an aircraft has left on it.
+    pub fn wetness(&self) -> f64 {
+        self.weather.wet
+    }
+
+    pub fn grip(&self) -> f64 {
+        self.weather.grip()
+    }
+
+    /// The rules for low visibility are in force.
+    pub fn is_low_visibility(&self) -> bool {
+        self.weather.is_low
+    }
+
+    /// So near to the threshold in m, the runway has to be free, and somebody cleared to land on it.
+    pub fn last_look(&self) -> f64 {
+        if self.weather.is_low { LOW_LAST_LOOK } else { LAST_LOOK }
+    }
+
     /// The same shift from its beginning.
     pub fn again(&self) -> Shift {
-        let shift = Shift::new(self.airport.clone(), &self.timetable, &self.winds);
+        let shift = Shift::new(self.airport.clone(), &self.timetable, &self.winds).with_sky(self.weather.start, &self.weather.skies);
         if self.has_tower { shift.with_tower() } else { shift }
     }
 
@@ -319,20 +366,27 @@ impl Shift {
             self.ground_wind = wind::wind_at(&self.winds, (self.tick / SECOND) as f64);
         }
         let runway = self.airport.runway;
+        if self.tick % SECOND == 0 {
+            let is_near = self.craft.iter().any(|craft| is_about_to_land(&craft.flight.aircraft.phase, craft.flight.aircraft.position, SETTLED));
+            self.weather.pass(self.tick / SECOND, is_near);
+        }
+        let (last_look, grip) = (self.last_look(), self.grip());
         let mut words = Vec::new();
         for i in 0..self.craft.len() {
             let is_free = !self.craft.iter().enumerate().any(|(j, craft)| j != i && craft.is_on_runway());
-            let is_landing = |craft: &Craft| is_about_to_land(&craft.flight.aircraft.phase, craft.flight.aircraft.position);
+            let is_landing = |craft: &Craft| is_about_to_land(&craft.flight.aircraft.phase, craft.flight.aircraft.position, last_look);
             let is_clear = !self.craft.iter().any(is_landing);
             let may_line_up = is_clear && self.has_room_to_line_up(i);
-            let field = Field { runway, is_free, may_enter: is_free && is_clear, may_line_up, has_tower: self.has_tower };
+            let field = Field { runway, is_free, may_enter: is_free && is_clear, may_line_up, has_tower: self.has_tower, last_look };
             let wind = self.wind_at(self.craft[i].flight.aircraft.position.z);
             let craft = &mut self.craft[i];
             let was_rolling = matches!(craft.flight.aircraft.phase, Phase::TakeOff(_));
             craft.pilot.act(self.tick, &mut craft.flight, &field, &mut words);
             let is_entering = !was_rolling && matches!(craft.flight.aircraft.phase, Phase::TakeOff(_));
             let Flight { aircraft, performance, targets } = &mut craft.flight;
-            flight::step(aircraft, performance, targets, wind);
+            // In the dry this is the same number, to the last bit.
+            let braked = Performance { braking: performance.braking * grip, ..*performance };
+            flight::step(aircraft, &braked, targets, wind);
             let feet = feet_of(aircraft.position.z);
             for word in words.drain(..) {
                 if matches!(word, Word::GoesAround(_)) {

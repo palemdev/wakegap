@@ -1,6 +1,7 @@
 //! Reads airports, aircraft and shifts. Any text may come in.
 
 use super::airport::{Airport, Gate, HighGround};
+use super::sky::{Sky, AFTERNOON, CLEAR};
 use super::timetable::Fleet;
 use super::wind::Wind;
 use flight::{Performance, Runway, WakeCategory};
@@ -24,6 +25,9 @@ pub struct Plan {
     /// How many of each category there are compared with the others: light, medium, heavy and super.
     pub shares: [f64; 4],
     pub winds: Vec<Wind>,
+    /// The hour at which it begins, from 0 to 24, and the weather.
+    pub start: f64,
+    pub skies: Vec<Sky>,
     /// Whoever plays it is the tower too.
     pub has_tower: bool,
 }
@@ -130,6 +134,8 @@ pub fn plan(text: &str) -> Result<Plan, TextError> {
             departures: ranged(reader, "shift", "departures", 0.0, 60.0),
             shares: [0.0; 4],
             winds: Vec::new(),
+            start: reader.number_or("shift", "start", AFTERNOON, 0.0, 24.0),
+            skies: Vec::new(),
             has_tower: reader.choice_or("shift", "tower", &["nobody", "player"], 0) == 1,
         };
         for (i, name) in ["light", "medium", "heavy", "super"].iter().enumerate() {
@@ -147,6 +153,16 @@ pub fn plan(text: &str) -> Result<Plan, TextError> {
             }
             plan.winds.push(Wind::from(minute, from, knots));
         }
+        let skies = if reader.has_section("sky") { reader.rows("sky", ["minute", "visibility", "rain"]) } else { Vec::new() };
+        for row in skies {
+            let [minute, visibility, rain] = row.values;
+            let is_later = plan.skies.last().is_none_or(|last: &Sky| last.second < 60.0 * minute);
+            if !is_later || !(0.0..=1_000.0).contains(&minute) || !(50.0..=CLEAR).contains(&visibility) || !(0.0..=1.0).contains(&rain) {
+                reader.refuse(row.line, format!("a sky needs a later minute than the one before, 50 to {CLEAR} m, and rain from 0 to 1"));
+                continue;
+            }
+            plan.skies.push(Sky { second: 60.0 * minute, visibility, rain });
+        }
         plan
     })
 }
@@ -158,11 +174,13 @@ const HEAVY: &str = include_str!("content/heavy.aircraft");
 const SUPER: &str = include_str!("content/super.aircraft");
 
 /// The shifts that come with the game, after the first one.
-pub const SHIFTS: [&str; 4] = [
+pub const SHIFTS: [&str; 6] = [
     include_str!("content/crosswinds.shift"),
     include_str!("content/both.shift"),
     include_str!("content/rush.shift"),
     include_str!("content/tower.shift"),
+    include_str!("content/night.shift"),
+    include_str!("content/fog.shift"),
 ];
 
 pub fn moorfeld() -> Result<Airport, TextError> {

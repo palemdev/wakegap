@@ -9,6 +9,8 @@ use std::time::Instant;
 /// Two hours, after which something is wrong.
 const LONGEST: u64 = 7200 * SECOND;
 const DAY: u64 = 24 * 3600 * SECOND;
+/// The shift in which somebody plays the tower on a fine day.
+const WITH_TOWER: usize = 3;
 /// Each shift that comes with the game is played with so many seeds.
 pub const SEEDS: u64 = 20;
 
@@ -130,7 +132,7 @@ fn sum_up(shift: &Shift) {
 
 /// A whole day of traffic with taxiing, and the longest time in seconds that anybody who may taxi stood still.
 fn day() -> Result<(Shift, u64), String> {
-    let mut plan = shift::plan(SHIFTS[SHIFTS.len() - 1]).map_err(|error| error.to_string())?;
+    let mut plan = shift::plan(SHIFTS[WITH_TOWER]).map_err(|error| error.to_string())?;
     plan.minutes = DAY as f64 / (60 * SECOND) as f64;
     let airport = shift::moorfeld().map_err(|error| error.to_string())?;
     let fleet = shift::fleet().map_err(|error| error.to_string())?;
@@ -192,7 +194,7 @@ pub fn run_all() -> Result<bool, String> {
     report.holds(&format!("a day with taxiing, {} aircraft", shift.planned()), is_solved(&shift), &value, "0 wrong");
     report.at_most("the longest that one who may taxi stands still", longest as f64, 600.0, "s");
     for pace in [1, 2, 4, 8] {
-        let played = play(Shift::load(SHIFTS.len() - 1, 1)?, false);
+        let played = play(Shift::load(WITH_TOWER, 1)?, false);
         // Not only the end, when nobody is left, but all that was said and done with its ticks, and the sky on the way.
         let again = at_pace(&played, pace);
         let half = played.before(played.tick / 2);

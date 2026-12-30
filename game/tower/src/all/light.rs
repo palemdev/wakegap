@@ -1,24 +1,12 @@
-//! The sun, the sky and the shadow maps.
+//! The light in the form that the graphics card gets, and the shadow maps.
 
 use day::Day;
-use math::{vec3, Mat4, Quat, Vec3, UP};
-use std::f64::consts::PI;
-use tb_types::{Light, Weather};
+use math::{vec3, Mat4, Vec3, UP};
+use tb_types::Light;
 
-/// It is always this hour, until there are days and nights.
-const HOUR: f64 = 15.0;
-/// Of the light, a share of 1 / e gets through so many m of air. `day` has that of a race track on a hazy day.
-const CLEAR: f32 = 26_000.0;
-/// `day` has the south of Trailbrake's tracks, at this angle from x. Here it is where y is negative.
-const ITS_SOUTH: f64 = 3.454299890744198;
 /// Half of the side of the three shadow maps in m, and the texels along it, by whose steps they move so that shadows stand still.
 const HALVES: [f64; 3] = [55.0, 420.0, 2_300.0];
 const TEXELS: f64 = 1024.0;
-
-pub fn day() -> Day {
-    let day = day::at(HOUR, Weather::Dry);
-    Day { sun: Quat::about(UP, 1.5 * PI - ITS_SOUTH).rotate(day.sun), haze_density: 1.0 / CLEAR, ..day }
-}
 
 /// For an eye at a place of the world. Each of `middles` is that of a shadow map, on the ground.
 pub fn light(day: &Day, eye: Vec3, middles: [Vec3; 3]) -> Light {
@@ -26,7 +14,8 @@ pub fn light(day: &Day, eye: Vec3, middles: [Vec3; 3]) -> Light {
     let right = UP.cross(sun).normalized_or(UP);
     let above = sun.cross(right);
     let mut maps = [[0.0; 16]; Light::MAPS];
-    for i in 0..HALVES.len() {
+    // Without a sun there are no shadows, and a map of zeros isn't there.
+    for i in 0..if day.has_sun() { HALVES.len() } else { 0 } {
         let half = HALVES[i];
         let step = 2.0 * half / TEXELS;
         let snapped = |axis: Vec3| (middles[i].dot(axis) / step).round() * step - eye.dot(axis);

@@ -13,7 +13,7 @@ use sounds::Ear;
 use std::io::Write;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tb_backend::{Backend, Config, Frame};
-use tb_types::{Camera, Draw, Event, Headset, Mesh, Mirror, Quad, Scene, Stroke};
+use tb_types::{Camera, Draw, Event, Headset, Images, Mesh, Mirror, Quad, Scene, Stroke};
 
 /// SDL's number of the key.
 const KEY_F11: u32 = 68;
@@ -95,6 +95,12 @@ pub fn open(options: Option<&Options>, shaders: &str, size: (u32, u32)) -> Resul
         // The backend takes no empty one.
         let mesh = if shape.indices.is_empty() { None } else { Some(backend.create_mesh(&shape.vertices, &shape.indices)) };
         meshes.push(mesh.transpose().map_err(|error| format!("no airport: {error:?}"))?);
+    }
+    // Without it the apron is dark at night, and all else is as before.
+    let pools = tower::pools(&airport);
+    match backend.set_images(Images::Pools, pools.side, 1, &pools.bytes) {
+        Ok(()) | Err(tb_backend::Error::Limit | tb_backend::Error::Graphics) => {}
+        Err(error) => return Err(format!("no light on the apron: {error:?}")),
     }
     let results = Results::read("", &[]);
     let table = Table {
