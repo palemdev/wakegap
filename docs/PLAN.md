@@ -204,7 +204,7 @@ M2 comes in three steps, each of which the owner tries before the next:
 - **Stands and exits** are chosen by the game, not by the player.
 - **Taxiing** is one way along one taxiway, so nobody ever meets head-on or crosses the runway. Pilots keep their distance themselves. A day with 626 aircraft has a longest standstill of 132 s, and the limit in the test is 600 s.
 
-**M2c is built** (2026-12-30), and waits for the owner's approval. There are two new shifts, "Rain at night" and "Morning fog". The five before them run exactly as they did, but the time of day now moves on from 15:00.
+**M2c is built** and approved (2026-12-30). There are two new shifts, "Rain at night" and "Morning fog". The five before them run exactly as they did, but the time of day now moves on from 15:00.
 
 - **Weather is part of a shift's file:** the hour at which it starts, and rows with the visibility and the rain. Between the rows it changes evenly.
 - **What it changes in the game:** a soaked runway takes 35 % of the braking. Below 1,000 m of visibility the last look at the runway is at 2 NM instead of 1,000 m, until one can see 1,300 m again, and never changes for somebody within 3 NM.
