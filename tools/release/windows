@@ -81,7 +81,7 @@ python3 tools/stock_build.py "${common[@]}" "${linked[@]}" --flag=-C "--flag=lin
     "$out/work/Wakegap.res.o" -lole32 -lshell32 -luuid -o "$ship/Wakegap.exe"
 
 cp "$out/crates/layout.exe" "$sdl_folder/bin/SDL3.dll" "$out/tools/"
-cp "$out/crates/game.exe" "$sdl_folder/bin/SDL3.dll" "$ship/program/"
+cp "$out/crates/game.exe" "$sdl_folder/bin/SDL3.dll" "$voices" "$ship/program/"
 echo "$version" > "$ship/program/version"
 printf '[[actions]]\nname = "play"\npath = "Wakegap.exe"\n' > "$ship/.itch.toml"
 readme "Unpack the whole zip into a folder, then start Wakegap.exe there.

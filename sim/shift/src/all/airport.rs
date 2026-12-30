@@ -135,12 +135,12 @@ const fn arrival(second: u64, call: CallSign, performance: Performance, bearing:
 pub const FIRST: [Planned; 8] = [
     arrival(2, call("MWE", "Möwe", 308), MEDIUM, 345, 8_000),
     arrival(100, call("FLK", "Falke", 214), MEDIUM, 140, 9_000),
-    arrival(200, call("KRA", "Kranich", 71), HEAVY, 20, 9_000),
-    arrival(290, call("DOL", "Dohle", 52), MEDIUM, 165, 8_000),
-    arrival(370, call("ELS", "Elster", 639), MEDIUM, 330, 10_000),
-    arrival(450, call("RAB", "Raabe", 17), HEAVY, 105, 9_000),
-    arrival(540, call("SPZ", "Spatz", 486), MEDIUM, 5, 8_000),
-    arrival(620, call("MWE", "Möwe", 45), MEDIUM, 190, 10_000),
+    arrival(200, call("KRA", "Kranich", 171), HEAVY, 20, 9_000),
+    arrival(290, call("DOL", "Dohle", 152), MEDIUM, 165, 8_000),
+    arrival(370, call("ELS", "Elster", 339), MEDIUM, 330, 10_000),
+    arrival(450, call("RAB", "Raabe", 117), HEAVY, 105, 9_000),
+    arrival(540, call("SPZ", "Spatz", 186), MEDIUM, 5, 8_000),
+    arrival(620, call("MWE", "Möwe", 145), MEDIUM, 190, 10_000),
 ];
 
 /// The airlines, by their letters and as they are spoken.

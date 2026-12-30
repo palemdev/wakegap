@@ -2,7 +2,7 @@
 
 use super::pages;
 use super::saves::Saves;
-use super::sound::Sound;
+use super::sound::{read_voices, Sound};
 use canvas::Sheet;
 use controller::Controller;
 use desk::{Desk, Wish};
@@ -38,6 +38,8 @@ pub struct Options {
     pub is_fullscreen: bool,
     /// The folder for results and settings, if not the user's own one.
     pub data: Option<String>,
+    /// The file with the pilots' voices, if not the one beside the shaders.
+    pub voices: Option<String>,
     /// Ends after so many images.
     pub count: Option<u64>,
 }
@@ -145,7 +147,7 @@ impl Table {
         self.shift = Some(shift);
         self.ear = Ear::default();
         self.is_whole = true;
-        self.sounds.clear();
+        self.sounds = vec![sounds::Sound::Hush];
         self.page = None;
         self.rest = 0.0;
     }
@@ -165,6 +167,8 @@ impl Table {
             self.desk.pass(0.0, shift, &mut Vec::new());
             self.is_whole = false;
         }
+        // All of that was said long ago.
+        self.ear.hear(shift, &[], 0.0);
     }
 
     pub fn obey(&mut self, wishes: &[Wish]) {
@@ -309,7 +313,7 @@ pub fn play(shaders: &str, options: &Options) -> Result<(), String> {
     let saves = Saves::open(options.data.clone(), options.count.is_none());
     table.results = saves.read(&pages::names());
     table.page = Some(pages::start(&table.results));
-    let mut sound = Sound::new();
+    let mut sound = Sound::new(read_voices(options.voices.as_deref(), shaders));
     if let Some(number) = options.shift {
         if number > SHIFTS.len() {
             return Err(format!("there is no shift {number}, only 0 to {}", SHIFTS.len()));
@@ -348,7 +352,8 @@ pub fn play(shaders: &str, options: &Options) -> Result<(), String> {
         let seconds = now.duration_since(last).as_secs_f64();
         table.pass(seconds);
         let heard = std::mem::take(&mut table.sounds);
-        sound.feed(&mut backend, &heard, table.results.has_sound, seconds);
+        let runway = table.shift.as_ref().map_or("", |shift| shift.airport.runway_name.as_str());
+        sound.feed(&mut backend, &heard, runway, table.results.has_sound, seconds);
         if table.is_unsaved {
             table.is_unsaved = false;
             saves.write(&table.results);

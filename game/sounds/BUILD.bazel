@@ -4,6 +4,8 @@ rattle_library(
     name = "sounds",
     deps = [
         "//sim/elementary",
+        "//sim/flight",
+        "//sim/ground",
         "//sim/pilot",
         "//sim/shift",
         "@rattle//library/std",

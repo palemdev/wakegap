@@ -1,21 +1,28 @@
 //! What one hears at the desk: a click for each call on the radio, a chime for a new aircraft, a double tone when two will
-//! get too close, and an alarm while they are.
+//! get too close, and an alarm while they are. The pilots speak if `Voices` has read a file with their voices.
 //!
 //! `Ear` listens to a shift and names the sounds, and `Mixer` makes the samples. Nothing here knows a loudspeaker.
 
 mod mixer;
+mod radio;
 #[cfg(test)]
 mod tests;
+mod voices;
 
 pub use mixer::{Mixer, RATE};
+pub use voices::{calls, parts, Part, Voices, MOST_NUMBER};
 
-use shift::{Id, Shift, Voice};
+use shift::{Id, Said, Shift, Voice};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Sound {
     /// The controller speaks, or a pilot.
     Click,
     Radio,
+    /// The words of a pilot. Where there are no voices, `Radio` stands for them.
+    Words(Said),
+    /// Another shift begins, so nobody from the last one is on the air any more.
+    Hush,
     /// Somebody new is there.
     Chime,
     /// Something will go wrong.
@@ -50,6 +57,8 @@ impl Ear {
         self.known = self.known.max(newest);
         // Only the last call counts if there were several.
         let last = if shift.said.len() > self.said { shift.said.last() } else { None };
+        let new = shift.said.iter().skip(self.said).filter(|said| matches!(said.voice, Voice::Pilot(_)));
+        sounds.extend(new.map(|said| Sound::Words(*said)));
         self.said = shift.said.len();
         if is_new {
             sounds.push(Sound::Chime);

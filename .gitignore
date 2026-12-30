@@ -17,3 +17,6 @@ __pycache__/
 # Stock Rust and C builds
 target/
 /backend/out/
+
+# The pilots' voices, which are not ours to publish as files. docs/VOICES.md
+/voices/

@@ -11,6 +11,11 @@ const KNOTS: u32 = 250;
 /// Through the same gate they come at least this many seconds after each other.
 const AFTER: u64 = 150;
 const MILES: u32 = 30;
+/// Flights have numbers of three digits, and none higher than a heading, since the pilots' voices have recorded no others.
+pub const LEAST_NUMBER: u32 = 100;
+pub const NUMBERS: usize = 260;
+const LOTS: usize = 980;
+const STEP: usize = 5;
 /// The first departure is ready after so many seconds.
 const FIRST_OUT: f64 = 60.0;
 
@@ -54,23 +59,34 @@ impl Random {
         fleet.kinds[1]
     }
 
-    /// One that isn't in the timetable yet.
-    fn call(&mut self, timetable: &[Planned]) -> CallSign {
+    /// One that isn't in the timetable yet. `drawn` has the lots drawn so far.
+    fn call(&mut self, timetable: &[Planned], drawn: &mut Vec<usize>) -> CallSign {
+        let (mut code, mut spoken, mut lot);
         loop {
-            let (code, spoken) = AIRLINES[self.below(AIRLINES.len())];
-            let call = CallSign { code, spoken, number: 10 + self.below(980) as u32 };
-            // Numbers alone are enough to call somebody, so they differ too.
-            if !timetable.iter().any(|planned| planned.call.number == call.number) || timetable.len() > 500 {
-                return call;
+            (code, spoken) = AIRLINES[self.below(AIRLINES.len())];
+            lot = self.below(LOTS);
+            if !drawn.contains(&lot) || drawn.len() > 500 {
+                break;
             }
         }
+        drawn.push(lot);
+        // Numbers alone are enough to call somebody, so they differ too. How soon a pilot answers goes by the number's rest
+        // of a division by 5, which these steps keep. So the shifts are the ones that were tried when there were more numbers.
+        let mut place = lot % NUMBERS;
+        for _ in 0..NUMBERS / STEP {
+            if !timetable.iter().any(|planned| planned.call.number == LEAST_NUMBER + place as u32) {
+                break;
+            }
+            place = (place + STEP) % NUMBERS;
+        }
+        CallSign { code, spoken, number: LEAST_NUMBER + place as u32 }
     }
 }
 
 /// In the order of the seconds.
 pub fn timetable(plan: &Plan, airport: &Airport, fleet: &Fleet, seed: u64) -> Vec<Planned> {
     let mut random = Random { state: seed };
-    let mut timetable = Vec::new();
+    let (mut timetable, mut drawn) = (Vec::new(), Vec::new());
     let end = 60.0 * plan.minutes;
     let (mut entries, mut exits) = (Vec::new(), Vec::new());
     for (i, gate) in airport.gates.iter().enumerate() {
@@ -96,7 +112,7 @@ pub fn timetable(plan: &Plan, airport: &Airport, fleet: &Fleet, seed: u64) -> Ve
                 feet: HEIGHTS[random.below(HEIGHTS.len())],
                 knots: KNOTS.min(knots_of(performance.greatest_speed)),
             };
-            let call = random.call(&timetable);
+            let call = random.call(&timetable, &mut drawn);
             timetable.push(Planned { second, call, performance, way });
             time += mean * random.between(0.7, 1.3);
         }
@@ -107,7 +123,7 @@ pub fn timetable(plan: &Plan, airport: &Airport, fleet: &Fleet, seed: u64) -> Ve
         while time < end {
             let performance = random.kind(fleet, &plan.shares);
             let way = Way::Out { gate: exits[random.below(exits.len())] };
-            let call = random.call(&timetable);
+            let call = random.call(&timetable, &mut drawn);
             timetable.push(Planned { second: time as u64, call, performance, way });
             time += mean * random.between(0.7, 1.3);
         }

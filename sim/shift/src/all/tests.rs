@@ -96,6 +96,8 @@ fn our_own_files_are_right() {
             let wanted = hours * (plan.arrivals + plan.departures);
             assert!((timetable.len() as f64 - wanted).abs() <= 0.25 * wanted + 1.0);
             for (i, one) in timetable.iter().enumerate() {
+                // The pilots' voices know no others.
+                assert!((LEAST_NUMBER..LEAST_NUMBER + NUMBERS as u32).contains(&one.call.number));
                 assert!(timetable[..i].iter().all(|other| other.call.number != one.call.number));
             }
         }

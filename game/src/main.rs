@@ -8,6 +8,7 @@
 //!       --fullscreen                     cover the screen
 //!       --name TITLE                     the window's title
 //!       --data FOLDER                    keep results and settings there, instead of in the user's own folder for data
+//!       --voices FILE                    the pilots' voices. Without it, `pilots.voices` beside the folder SHADERS.
 //!       --frames N                       end after N images with a line of numbers, for tests. Keeps nothing without --data.
 //!   game SHADERS --picture FILE [WHAT]   one image as a PPM file, without a window. WHAT is `start`, `shift`, `both`,
 //!                                        `typing`, `drag`, `final`, `soon`, `close`, `paused`, `over`, `report`, `tower`,
@@ -24,10 +25,10 @@ use play::Options;
 use std::io::Write;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: game SHADERS [--shift N] [--seed N] [--after SECONDS] [--tower] [--fullscreen] [--name TITLE] [--data FOLDER] [--frames N], or game SHADERS --picture FILE [WHAT]";
+const USAGE: &str = "usage: game SHADERS [--shift N] [--seed N] [--after SECONDS] [--tower] [--fullscreen] [--name TITLE] [--data FOLDER] [--voices FILE] [--frames N], or game SHADERS --picture FILE [WHAT]";
 
 fn read(words: &[&str]) -> Result<Options, String> {
-    let mut options = Options { title: String::from("Wakegap"), shift: None, seed: None, after: 0, is_outside: false, is_fullscreen: false, data: None, count: None };
+    let mut options = Options { title: String::from("Wakegap"), shift: None, seed: None, after: 0, is_outside: false, is_fullscreen: false, data: None, voices: None, count: None };
     let mut rest = words;
     loop {
         rest = match rest {
@@ -58,6 +59,10 @@ fn read(words: &[&str]) -> Result<Options, String> {
             }
             ["--data", folder, rest @ ..] => {
                 options.data = Some(String::from(*folder));
+                rest
+            }
+            ["--voices", file, rest @ ..] => {
+                options.voices = Some(String::from(*file));
                 rest
             }
             ["--frames", count, rest @ ..] => {

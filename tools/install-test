@@ -83,6 +83,12 @@ mkdir -p "$place.new/shaders" "$data/applications" "$icons"/{48x48,128x128,256x2
 install -m 755 bazel-bin/game/game "$place.new/game"
 install -m 644 bazel-bin/backend/shaders/*.spv "$place.new/shaders/"
 install -m 755 "${TRAILBRAKE:-/home/pat/Projects/trailbrake}/tools/empty-workspace" "$place.new/empty-workspace"
+# They aren't in the repository. docs/VOICES.md
+if [ -e voices/pilots.voices ]; then
+    install -m 644 voices/pilots.voices "$place.new/"
+else
+    echo "install-test: there is no voices/pilots.voices here, so the pilots won't speak" >&2
+fi
 echo "$version" > "$place.new/version"
 {
     cat <<'END'

@@ -1,5 +1,6 @@
 //! The samples. Every sound is a few tones or a breath of noise, each with a soft beginning and a fading end.
 
+use super::radio::Radio;
 use super::Sound;
 use elementary::sin;
 use std::f64::consts::TAU;
@@ -26,11 +27,12 @@ pub struct Mixer {
     noise: u64,
     /// The last sample of the noise, which makes it duller.
     dull: f64,
+    radio: Radio,
 }
 
 impl Mixer {
     pub fn new() -> Mixer {
-        Mixer { tones: Vec::new(), noise: 1, dull: 0.0 }
+        Mixer { tones: Vec::new(), noise: 1, dull: 0.0, radio: Radio::new() }
     }
 
     pub fn play(&mut self, sound: Sound) {
@@ -41,6 +43,8 @@ impl Mixer {
             Sound::Chime => &[(0.0, 660.0, 0.30, 0.09), (0.11, 880.0, 0.45, 0.08)],
             Sound::Soon => &[(0.0, 740.0, 0.12, 0.13), (0.17, 740.0, 0.16, 0.13)],
             Sound::Alarm => &[(0.0, 980.0, 0.17, 0.16), (0.2, 740.0, 0.17, 0.16), (0.4, 980.0, 0.17, 0.16), (0.6, 740.0, 0.2, 0.16)],
+            Sound::Words(_) => &[],
+            Sound::Hush => return self.stop(),
         };
         for &(start, pitch, seconds, loudness) in parts {
             if self.tones.len() < MOST {
@@ -49,8 +53,14 @@ impl Mixer {
         }
     }
 
+    /// A pilot speaks, with the samples of `Voices::speak`, once the others have finished.
+    pub fn say(&mut self, voice: Vec<f32>) {
+        self.radio.call(voice);
+    }
+
     pub fn stop(&mut self) {
         self.tones.clear();
+        self.radio.stop();
     }
 
     /// The next so many samples, from -1 to 1.
@@ -73,6 +83,7 @@ impl Mixer {
             }
             *sample = sum.clamp(-1.0, 1.0) as f32;
         }
+        self.radio.fill(samples);
         self.tones.retain(|tone| tone.wait > -((tone.seconds * RATE as f64) as i64));
     }
 }

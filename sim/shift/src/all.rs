@@ -13,13 +13,13 @@ mod tests;
 mod timetable;
 mod wind;
 
-pub use airport::{Airport, CallSign, Gate, HighGround, Planned, Way, EDGE, FIRST};
+pub use airport::{Airport, CallSign, Gate, HighGround, Planned, Way, AIRLINES, EDGE, FIRST};
 pub use files::{aircraft, airport, fleet, moorfeld, plan, Plan, SHIFTS};
 pub use foresight::{Gap, Looming};
 pub use judging::{miles_behind, seconds_behind, Kind};
 pub use sky::{Sky, AFTERNOON, CLEAR};
 pub use surface::{on_stand, Parked};
-pub use timetable::{timetable, Fleet};
+pub use timetable::{timetable, Fleet, LEAST_NUMBER, NUMBERS};
 pub use wind::{spoken, Wind};
 
 use flight::{Aircraft, Flight, Performance, Phase, Runway, Targets, Traffic, Turn, WakeCategory};

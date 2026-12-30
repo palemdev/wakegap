@@ -1,0 +1,13 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# Not a part of the game: it writes what the game would play to a file.
+rattle_binary(
+    name = "lab",
+    proved = False,
+    deps = [
+        "//game/sounds",
+        "//sim/controller",
+        "//sim/shift",
+        "@rattle//library/std",
+    ],
+)

@@ -1,6 +1,8 @@
 //! Hands the desk's sounds to the backend, a little ahead of time. A shorter form of Trailbrake's.
 
-use sounds::{Mixer, Sound as Kind, RATE};
+use shift::Said;
+use sounds::{calls, Mixer, Sound as Kind, Voices, RATE};
+use std::io::Write;
 use tb_backend::Backend;
 
 /// The queue lasts for the longest frame of the last seconds, but at least so long, in seconds, and at most as long.
@@ -15,6 +17,8 @@ const LOST_FRAMES: u32 = 10;
 
 pub struct Sound {
     mixer: Mixer,
+    /// `None` without their file. Then a click stands for each call.
+    voices: Option<Voices>,
     samples: Vec<f32>,
     longest_frame: f64,
     lost_frames: u32,
@@ -22,17 +26,34 @@ pub struct Sound {
 }
 
 impl Sound {
-    pub fn new() -> Sound {
-        Sound { mixer: Mixer::new(), samples: Vec::new(), longest_frame: 0.0, lost_frames: 0, is_there: true }
+    pub fn new(voices: Option<Voices>) -> Sound {
+        Sound { mixer: Mixer::new(), voices, samples: Vec::new(), longest_frame: 0.0, lost_frames: 0, is_there: true }
     }
 
-    /// Once per frame, which took so many seconds. The game goes on without sound, so nothing here is a failure.
-    pub fn feed(&mut self, backend: &mut Backend, heard: &[Kind], is_on: bool, seconds: f64) {
+    fn play(&mut self, heard: &[Kind], runway: &str) {
+        let mut has_spoken = false;
+        // `Hush` is for those before, so it comes first.
+        if heard.contains(&Kind::Hush) {
+            self.mixer.stop();
+        }
+        if let Some(voices) = &self.voices {
+            let said: Vec<Said> = heard.iter().filter_map(|sound| if let Kind::Words(said) = sound { Some(*said) } else { None }).collect();
+            for voice in calls(&said).into_iter().filter_map(|call| voices.speak(call, runway)) {
+                self.mixer.say(voice);
+                has_spoken = true;
+            }
+        }
+        heard.iter().filter(|sound| **sound != Kind::Hush && (**sound != Kind::Radio || !has_spoken)).for_each(|sound| self.mixer.play(*sound));
+    }
+
+    /// Once per frame, which took so many seconds. The game goes on without sound, so nothing here is a failure. `runway`
+    /// is the runway's name.
+    pub fn feed(&mut self, backend: &mut Backend, heard: &[Kind], runway: &str, is_on: bool, seconds: f64) {
         if !self.is_there {
             return;
         }
         if is_on {
-            heard.iter().for_each(|sound| self.mixer.play(*sound));
+            self.play(heard, runway);
         } else {
             self.mixer.stop();
         }
@@ -53,4 +74,17 @@ impl Sound {
             self.is_there = self.lost_frames < LOST_FRAMES;
         }
     }
+}
+
+/// The voices from a file, or from the one beside the folder of the shaders if none was named. The game goes on without
+/// them, so it only complains, and not even that if there was no file to be expected.
+pub fn read_voices(file: Option<&str>, shaders: &str) -> Option<Voices> {
+    let path = file.map_or_else(|| format!("{shaders}/../pilots.voices"), String::from);
+    let voices = match std::fs::read(&path) {
+        Ok(bytes) => Voices::read(&bytes),
+        Err(_) if file.is_none() => return None,
+        Err(error) => Err(format!("{error}")),
+    };
+    // Nobody may be reading, and that is no reason to panic.
+    voices.map_err(|message| writeln!(std::io::stderr(), "wakegap: no voices from {path}: {message}")).ok()
 }

@@ -39,6 +39,7 @@ install -m 755 "$(realpath "$out"/sdl/usr/lib/x86_64-linux-gnu/libSDL3.so.0)" "$
 # For systems whose own is older than 0.2: start-linux decides.
 install -m 755 "$(realpath "$out"/sdl/usr/lib/x86_64-linux-gnu/libdecor-0.so.0)" "$ship/program/older/libdecor-0.so.0"
 install -m 644 bazel-bin/backend/shaders/*.spv "$ship/program/shaders/"
+install -m 644 "$voices" "$ship/program/"
 echo "$version" > "$ship/program/version"
 install -m 755 tools/release/start-linux "$ship/Wakegap"
 printf '[[actions]]\nname = "play"\npath = "Wakegap"\n' > "$ship/.itch.toml"
