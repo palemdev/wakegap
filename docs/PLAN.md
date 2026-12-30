@@ -225,9 +225,9 @@ Decided by the owner on 2026-12-29:
 
 - **The realistic radar first, then the tower** at the same airport.
 - **The name is Wakegap:** the space that has to stay behind a heavy aircraft, so that its wake doesn't upset the next one. It took the place of Holdshort, which is a scheduling product for flight schools and close to two games.
-- **As proposed:** a copy of Trailbrake's engine, a private GitHub repository, a made-up airport and airlines, and voice only in M3.
+- **As proposed:** a copy of Trailbrake's engine, a private GitHub repository, a made-up airport and airlines, and voice only in M3. The repository is public since 2026-12-30.
 
-Before anything is public: search the trademark registers and Google Play for Wakegap. On 2026-12-29 neither Steam nor the App Store had it, and wakegap.com was free.
+The first release on itch.io was on 2026-12-30, at the owner's word. Before it, neither Steam, the App Store, Google Play nor itch.io had a game of this name, and TMview, the trademark search of the EU's office, had no entry that contains it. That isn't a lawyer's search.
 
 ## Sources
 
