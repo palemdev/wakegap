@@ -14,6 +14,8 @@ Wakegap is an air traffic control game with its own engine, written in Rattle. [
 
 Never open a window or play a sound on it. Run whatever opens a window or uses the graphics card as `tools/offscreen COMMAND`, with `SDL_AUDIO_DRIVER=dummy`.
 
+**What the owner should test** is installed as an app for them: `tools/install-test WORDS -- OPTION...`, with options that open it right in what is to be tested. Then name the app, and say what to look at.
+
 ## Rules of the code
 
 - **Axes and units:** x is east, y north, z up, in m, m/s, radians and seconds, as `f64`. This differs from a car's axes in Trailbrake. A heading is clockwise from north, and only `sim/flight` turns it into axes. Knots, feet, miles and degrees exist at the edges: in files, in instructions and on the screen.

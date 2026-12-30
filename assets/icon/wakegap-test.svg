@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- The icon of wakegap.svg, in amber and with a band, so that nobody takes a test version for the real game. -->
+  <defs>
+    <clipPath id="tile"><rect width="256" height="256" rx="56"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect width="256" height="256" fill="#ffc861"/>
+    <g transform="translate(33 -5) scale(0.74)">
+      <path fill="#0c2231" d="M128 24C118 24 111 39 111 54V73L34 116V141L112 119L115 149L88 165V183L128 175L168 183V165L141 149L144 119L222 141V116L145 73V54C145 39 138 24 128 24Z"/>
+      <path fill="#fffdf4" d="M44 200L62 178Q128 232 194 178L212 200Q128 270 44 200Z"/>
+    </g>
+    <rect y="182" width="256" height="74" fill="#0c2231"/>
+    <g transform="translate(-12 0)" fill="none" stroke="#fffdf4" stroke-width="10" stroke-linecap="square">
+      <path d="M64 202h26M77 202v30"/>
+      <path d="M131 202h-21v30h21M110 217h17"/>
+      <path d="M172 202h-21v15h21v15h-21"/>
+      <path d="M190 202h26M203 202v30"/>
+    </g>
+  </g>
+</svg>
