@@ -3,8 +3,10 @@ trailbrake=${TRAILBRAKE:-/home/pat/Projects/trailbrake}
 # They aren't in the repository. docs/VOICES.md
 voices=voices/pilots.voices
 [ -e "$voices" ] || { echo "release: there is no $voices" >&2; exit 1; }
+# WAKEGAP_VERSION is for the Mac, whose app joins a release that is already out.
 version="alpha $(git show -s --format=%cs) $(git rev-parse --short HEAD)"
 [ -z "$(git status --porcelain)" ] || version="$version, changed"
+version=${WAKEGAP_VERSION:-$version}
 
 readme() { # START NEED DATA LOG
     python3 -I - "$version" "$@" <<'END'

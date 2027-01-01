@@ -1,0 +1,70 @@
+#!/bin/bash
+# Tries on a Mac what tools/release/macos made. It opens no window and plays no sound. Then it packs all that the PC needs
+# for `tools/publish --mac` into target/release/macos-handover.tar: the app, and what the simulation and the pictures gave.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+[ "$(uname -s)" = Darwin ] || { echo "release/check-macos: this needs a Mac" >&2; exit 1; }
+made=$PWD/target/release/macos
+app=$made/Wakegap/Wakegap.app
+work=$PWD/target/check-release
+rm -rf "${work:?}"
+mkdir -p "$work/home/Library" "$made/result"
+log="$work/home/Library/Application Support/Wakegap/log.txt"
+export SDL_VIDEO_DRIVER=offscreen SDL_AUDIO_DRIVER=dummy WAKEGAP_QUIET=1
+
+fail() {
+    echo "release/check-macos: FAILED: $*" >&2
+    exit 1
+}
+within() { # SECONDS COMMAND...
+    perl -e 'alarm shift; exec @ARGV or die "$ARGV[0]: $!\n"' "$@"
+}
+
+echo "== the package"
+codesign --verify --deep --strict "$app"
+if grep -rlaF "$HOME" "$made/Wakegap"; then fail "these name folders of this Mac"; fi
+"$made/tools/layout"
+
+echo "== shifts in the app, off the screen"
+for options in "--shift 2" "--shift 4 --seed 7 --after 1300 --tower" "--shift 5 --after 1500 --tower" "--shift 6 --after 1300 --tower"; do
+    # shellcheck disable=SC2086
+    HOME=$work/home within 60 "$app/Contents/MacOS/Wakegap" $options --frames 300 || { cat "$log" >&2; fail "the game with $options"; }
+    grep images "$log" | sed 's/^/  /' || { cat "$log" >&2; fail "no images with $options"; }
+    if grep -iE 'no voices|no sound|vulkan error|\[mvk-error\]' "$log"; then fail "the log of $options"; fi
+done
+
+echo "== what a player sees if it fails"
+expect() { # WHAT TEXT APP
+    if HOME=$work/home within 30 "$3/Contents/MacOS/Wakegap" --frames 5; then fail "the game ran with $1"; fi
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        ! grep -q '^launcher: ' "$log" || break
+        sleep 0.2
+    done
+    grep -q "^launcher: .*$2" "$log" || { cat "$log" >&2; fail "the launcher doesn't tell of $1"; }
+}
+broken=$work/Broken.app
+cp -R "$app" "$broken"
+echo rubbish > "$broken/Contents/Resources/shaders/line.frag.spv"
+expect "a damaged shader" "The game stopped" "$broken"
+rm "$broken/Contents/Frameworks/libSDL3.0.dylib"
+expect "a missing library" "The game crashed" "$broken"
+rm -r "$broken/Contents/Resources"
+expect "no files" "The game's files are missing" "$broken"
+
+echo "== pictures"
+for what in start shift over tower apron hills queue night rain fog dawn; do
+    (cd "$app/Contents/Resources" && within 60 ../MacOS/game shaders --picture "$made/result/$what.ppm" $what) > "$work/$what.txt" 2>&1 ||
+        { cat "$work/$what.txt" >&2; fail "the picture $what"; }
+done
+
+echo "== the simulation and its tests"
+"$made/tools/towerlab" hashes > "$made/result/hashes.txt"
+"$made/tools/towerlab" checks > "$work/checks.txt" || { tail -n 20 "$work/checks.txt" >&2; fail "the flight model"; }
+PATH=$(dirname "$(rustup which --toolchain 1.100.1 rustc)"):$PATH STOCK_OUT=$work/crates sim/stock.sh > "$work/tests.txt" 2>&1 ||
+    { tail -n 30 "$work/tests.txt" >&2; fail "the tests"; }
+
+# Without the Mac's own extra files. Trying the app mustn't have changed it.
+codesign --verify --deep --strict "$app"
+COPYFILE_DISABLE=1 tar --no-xattrs -C "$made" -cf target/release/macos-handover.tar Wakegap result
+shasum -a 256 target/release/macos-handover.tar
+echo "release/check-macos: everything passes, and target/release/macos-handover.tar is for tools/publish --mac"

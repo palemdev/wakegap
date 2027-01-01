@@ -19,12 +19,13 @@ programs=(towerlab:towerlab)
 
 read -ra chosen <<<"${STOCK_FLAGS:--C overflow-checks=on}"
 flags=(--edition 2024 -C opt-level=3 "${chosen[@]}" -L "$out")
+# The Mac's old bash counts an empty array as unset.
 externs=()
 for entry in "${crates[@]}"; do
     name=${entry%%:*} root=${entry#*:}/src/stock.rs
-    rustc "${flags[@]}" "${externs[@]}" --crate-type rlib --crate-name "$name" -o "$out/lib$name.rlib" "$root"
+    rustc "${flags[@]}" ${externs[@]+"${externs[@]}"} --crate-type rlib --crate-name "$name" -o "$out/lib$name.rlib" "$root"
     if [ "${1:-}" != build ]; then
-        rustc "${flags[@]}" "${externs[@]}" --test --crate-name "$name" -o "$out/${name}_tests" "$root"
+        rustc "${flags[@]}" ${externs[@]+"${externs[@]}"} --test --crate-name "$name" -o "$out/${name}_tests" "$root"
         echo "$name:"
         "$out/${name}_tests" --quiet
     fi
@@ -32,7 +33,7 @@ for entry in "${crates[@]}"; do
 done
 for entry in "${programs[@]}"; do
     name=${entry%%:*}
-    rustc "${flags[@]}" "${externs[@]}" --crate-name "$name" -o "$out/$name" "${entry#*:}/src/main.rs"
+    rustc "${flags[@]}" ${externs[@]+"${externs[@]}"} --crate-name "$name" -o "$out/$name" "${entry#*:}/src/main.rs"
 done
 [ "${1:-}" != build ] || exit 0
 

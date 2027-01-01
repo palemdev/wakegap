@@ -1,0 +1,167 @@
+#!/bin/bash
+# Makes target/release/macos/Wakegap on a Mac: the game for others to play on a Mac with Apple's processor, from macOS 12
+# on. It is the same source with stock Rust and Clang, and has no proofs, since Rattle makes programs for Linux only.
+#
+#   tools/release/macos     builds and signs it. WAKEGAP_VERSION gives it the version of a release that is out.
+#
+# The toolchain is Trailbrake's: its tools/macos/setup installs it. The signature needs a "Developer ID Application"
+# certificate in the keychain. Apple doesn't check the app, so other Macs warn, and README.txt says how to open it.
+# target/release/macos/tools gets towerlab and layout, for tools/release/check-macos.
+#
+# macOS has bash 3.2, in which an empty array counts as unset.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+source tools/release/common.sh
+[ "$(uname -s)" = Darwin ] || { echo "release/macos: this needs a Mac" >&2; exit 1; }
+
+stop() {
+    echo "release/macos: $*" >&2
+    exit 1
+}
+wait_for() { # PROCESS...
+    local process
+    for process in "$@"; do wait "$process"; done
+}
+
+rust=1.100.1 # as for Windows
+sdl=3.4.22
+sdl_hash=9f5e89a9280b25ed82fc74f647d56fc75e5aac10da3e79851db43c9725365231
+cache=${XDG_CACHE_HOME:-$HOME/.cache}/trailbrake/SDL3-$sdl # shared with Trailbrake's tools/release/macos
+oldest=12.0
+export MACOSX_DEPLOYMENT_TARGET=$oldest
+brew=$(brew --prefix)
+for package in sdl3 molten-vk vulkan-headers shaderc librsvg; do
+    [ -d "$brew/opt/$package" ] || stop "there is no $package. Run Trailbrake's tools/macos/setup first"
+done
+rustc=$(rustup which --toolchain "$rust" rustc) || stop "there is no Rust $rust. Run Trailbrake's tools/macos/setup first"
+PATH=$(dirname "$rustc"):$PATH
+who=$(security find-identity -v -p codesigning | awk '/"Developer ID Application:/ {print $2; exit}')
+[ -n "$who" ] || stop "there is no Developer ID Application certificate in the keychain"
+
+# SDL's own release, since Homebrew's runs only on the newest macOS.
+if [ ! -e "$cache/ready" ]; then
+    rm -rf "${cache:?}"
+    mkdir -p "$cache/disk"
+    curl -fsSL -o "$cache/sdl.dmg" "https://github.com/libsdl-org/SDL/releases/download/release-$sdl/SDL3-$sdl.dmg"
+    [ "$(shasum -a 256 "$cache/sdl.dmg" | cut -d ' ' -f 1)" = "$sdl_hash" ] || stop "this SDL has the wrong hash"
+    hdiutil attach -quiet -nobrowse -readonly -mountpoint "$cache/disk" "$cache/sdl.dmg"
+    lipo "$cache/disk/SDL3.xcframework/macos-arm64_x86_64/SDL3.framework/Versions/A/SDL3" -thin arm64 \
+        -output "$cache/libSDL3.0.dylib"
+    cp "$cache/disk/LICENSE.txt" "$cache/LICENSE.txt"
+    hdiutil detach -quiet "$cache/disk"
+    touch "$cache/ready"
+fi
+
+out=$PWD/target/release/macos
+ship=$out/Wakegap
+app=$ship/Wakegap.app
+programs=$app/Contents/MacOS
+frameworks=$app/Contents/Frameworks
+resources=$app/Contents/Resources
+rm -rf "${out:?}"
+mkdir -p "$out"/{crates,tools,work/a.iconset} "$programs" "$frameworks" "$resources/shaders"
+
+# As in Rattle, an overflow is a panic, and a panic ends the program.
+# The folders of this Mac are nobody's business.
+flags=("--remap-path-prefix=$PWD=." -C overflow-checks=on -C panic=abort)
+STOCK_OUT=$out/crates STOCK_FLAGS="${flags[*]}" sim/stock.sh build
+cp "$out/crates/towerlab" "$out/tools/"
+
+warnings=(-Wall -Wextra -Werror -Wconversion -Wshadow -Wstrict-prototypes -Wmissing-prototypes)
+objects=()
+jobs=()
+for source in backend/src/*.c backend/tb_backend/layout/layout.c; do
+    object=$out/work/$(basename "$source" .c).o
+    [[ $object = */layout.o ]] || objects+=("$object")
+    clang -std=c17 -O2 "${warnings[@]}" -Ibackend/include -I"$brew/opt/sdl3/include" \
+        -I"$brew/opt/vulkan-headers/include" -c "$source" -o "$object" &
+    jobs+=($!)
+done
+for shader in backend/shaders/*.vert backend/shaders/*.frag; do
+    "$brew/opt/shaderc/bin/glslc" --target-env=vulkan1.3 -O -Werror "$shader" \
+        -o "$resources/shaders/$(basename "$shader").spv" &
+    jobs+=($!)
+done
+picture() { # SIDE NAME: with the margin that macOS wants round the tile, of 100 in 1024
+    local tile=$(($1 * 824 / 1024))
+    local margin=$((($1 - tile) / 2))
+    rsvg-convert -w $tile -h $tile --page-width "$1" --page-height "$1" --left $margin --top $margin \
+        assets/icon/wakegap.svg -o "$out/work/a.iconset/icon_$2.png"
+}
+for size in 16 32 128 256 512; do
+    picture $size "${size}x$size" &
+    jobs+=($!)
+    picture $((2 * size)) "${size}x$size@2x" &
+    jobs+=($!)
+done
+wait_for "${jobs[@]}"
+iconutil --convert icns --output "$resources/Wakegap.icns" "$out/work/a.iconset"
+
+# They find each other beside the program. The signature is void after this, and comes at the end.
+for library in "$cache/libSDL3.0.dylib" "$brew/opt/molten-vk/lib/libMoltenVK.dylib"; do
+    name=$(basename "$library")
+    cp -L "$library" "$frameworks/$name"
+    chmod 755 "$frameworks/$name"
+    install_name_tool -id "@rpath/$name" "$frameworks/$name" 2> /dev/null
+    codesign --force --sign - "$frameworks/$name" 2> /dev/null
+done
+
+# From the lowest crate up, on top of those of sim/stock.sh.
+common=(--out "$out/crates")
+for flag in "${flags[@]}" --edition 2024 -C opt-level=3 -A dead_code; do common+=("--flag=$flag"); done
+crates=()
+for entry in $(sed 's/#.*//' game/stock-crates.txt); do crates+=(--crate "$entry"); done
+python3 tools/stock_build.py "${common[@]}" "${crates[@]}"
+linked=()
+for file in "${objects[@]}" "$frameworks/libSDL3.0.dylib" "$frameworks/libMoltenVK.dylib"; do
+    linked+=(--flag=-C "--flag=link-arg=$file" --link-arg-file "$file")
+done
+python3 tools/stock_build.py "${common[@]}" "${linked[@]}" \
+    --flag=-C --flag=link-arg=-Wl,-rpath,@executable_path/../Frameworks --program game:game:src/main.rs
+python3 tools/stock_build.py "${common[@]}" "${linked[@]}" --flag=-C "--flag=link-arg=-Wl,-rpath,$frameworks" \
+    --flag=-C "--flag=link-arg=$out/work/layout.o" --link-arg-file "$out/work/layout.o" \
+    --program layout:tools/release:layout.rs
+cp "$out/crates/layout" "$out/tools/"
+cp "$out/crates/game" "$programs/game"
+clang -std=c17 -Os "${warnings[@]}" "-DVERSION=\"$version\"" tools/release/launcher-macos.c -o "$programs/Wakegap"
+
+# The game looks for the voices beside the folder with the shaders.
+cp "$voices" "$resources/"
+echo "$version" > "$resources/version"
+sed -e "s/@VERSION@/$version/" -e "s/@NUMBERS@/$(git show -s --format=%cs | tr - .)/" -e "s/@SYSTEM@/$oldest/" \
+    tools/release/Info.plist > "$app/Contents/Info.plist"
+plutil -lint -s "$app/Contents/Info.plist"
+for file in "$programs"/* "$frameworks"/*; do
+    if otool -L "$file" | grep "$brew"; then stop "$file would need that file of Homebrew"; fi
+    needs=$(vtool -show-build "$file" | awk '$1 == "minos" {print $2}' | sort -V | tail -n 1)
+    [ -n "$needs" ] && [ "$(printf '%s\n' "$needs" "$oldest" | sort -V | tail -n 1)" = "$oldest" ] || stop "$file needs macOS $needs"
+done
+# From the inside out.
+for file in "$frameworks"/*.dylib "$programs/game" "$app"; do
+    codesign --force --options runtime --timestamp --sign "$who" "$file"
+done
+codesign --verify --deep --strict "$app"
+
+printf '[[actions]]\nname = "play"\npath = "Wakegap.app"\n' > "$ship/.itch.toml"
+readme "The itch app is the easiest way. If you download it with a browser, unpack
+  the archive and open Wakegap. You can move it to Applications.
+  macOS may say that it can't check the app, because Apple hasn't seen it.
+  Then open System Settings, \"Privacy & Security\", scroll down and choose
+  \"Open Anyway\" beside Wakegap. Before macOS 13 that is in \"System
+  Preferences\", \"Security & Privacy\"." \
+    "A Mac with Apple's own processor (M1 or later), macOS 12 or later, and a mouse.
+  F11 shows the desktop on a Mac, unless you turn that off in System Settings,
+  \"Keyboard\", \"Keyboard Shortcuts\", \"Mission Control\"." \
+    "~/Library/Application Support/Wakegap" "folders on your Mac" |
+    sed 's/^  Delete this folder, and the one above\.$/  Delete the app, and the folder above./;s/log\.txt from this folder/log.txt/' > "$ship/README.txt"
+licences=$(dirname "$(dirname "$rustc")")/share/doc/rust/licenses
+{
+    echo "Wakegap is under the MIT License. It contains SDL 3, MoltenVK and the Rust standard library. All licences are below."
+    for entry in "Wakegap:LICENSE" "SDL:$cache/LICENSE.txt" "MoltenVK:$brew/opt/molten-vk/LICENSE" \
+        "Rust, MIT:$licences/MIT.txt" "Rust, Apache:$licences/Apache-2.0.txt"; do
+        printf '\n\n======== %s ========\n\n' "${entry%%:*}"
+        cat "${entry#*:}"
+    done
+} > "$ship/LICENCES.txt"
+rm -rf "${out:?}"/{work,crates}
+echo "release/macos: target/release/macos/Wakegap is $version, $(du -sh "$ship" | cut -f1 | tr -d ' ')"
