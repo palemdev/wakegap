@@ -6,7 +6,7 @@ A realistic air traffic control game with its own engine, to be written in [Ratt
 
 ## Playing
 
-Players get it from [strikeside.itch.io/wakegap](https://strikeside.itch.io/wakegap), and [docs/ITCH.md](docs/ITCH.md) says how a release is made. From the source:
+Players get it from [strikeside.itch.io/wakegap](https://strikeside.itch.io/wakegap), and [docs/ITCH.md](docs/ITCH.md) says how a release is made. It is there for Windows, Linux and Macs with Apple's processor. From the source:
 
 ```
 tools/rbuild build //game //backend:shaders

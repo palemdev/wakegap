@@ -123,6 +123,8 @@ python3 tools/stock_build.py "${common[@]}" "${linked[@]}" --flag=-C "--flag=lin
     --program layout:tools/release:layout.rs
 cp "$out/crates/layout" "$out/tools/"
 cp "$out/crates/game" "$programs/game"
+# The linker's notes for a debugger name Rust's folder in the home of this Mac. The names of functions stay.
+strip -S "$programs/game" 2> /dev/null
 clang -std=c17 -Os "${warnings[@]}" "-DVERSION=\"$version\"" tools/release/launcher-macos.c -o "$programs/Wakegap"
 
 # The game looks for the voices beside the folder with the shaders.
